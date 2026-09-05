@@ -10,8 +10,6 @@ export interface UserProfile {
   created_at: string;
 }
 
-// Desativando o modo Mock para que o login do Google/Facebook funcione de verdade nas chaves do cliente
-const IS_MOCK_MODE = false; 
 
 export const AuthService = {
   // Gerador de Avatar Maravilhoso (Estilo Apple/Notion)

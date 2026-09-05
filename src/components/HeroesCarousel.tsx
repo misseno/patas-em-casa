@@ -1,5 +1,7 @@
-import { useRef } from "react";
+import { useRef, useEffect, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
+import { PetService } from "../lib/PetService";
+
 
 const mockHeroes = [
   {
@@ -27,6 +29,65 @@ const mockHeroes = [
 
 export function HeroesCarousel() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [heroes, setHeroes] = useState<any[]>(mockHeroes);
+
+  useEffect(() => {
+    const fetchHeroes = async () => {
+      try {
+        const allPets = await PetService.getAll();
+        const foundPets = allPets.filter(p => p.type === 'found' && p.images && p.images.length > 0);
+        
+        const realHeroes = foundPets.map((pet, idx) => {
+          const isAnonymous = !pet.owner_id || pet.owner_id === '00000000-0000-0000-0000-000000000000';
+          const name = isAnonymous ? "Herói Anônimo" : "Protetor Identificado";
+          
+          const anonQuotes = [
+            "A verdadeira bondade não precisa de nome, apenas de ação.",
+            "Minha maior recompensa é saber que ele está seguro agora.",
+            "Fazer o bem em silêncio é o que muda o mundo de verdade."
+          ];
+          
+          const identifiedQuotes = [
+            "Não hesitei nem por um segundo. Toda vida importa e merece respeito.",
+            "Cada segundo importava. Eu só fiz o que meu coração mandou.",
+            "Se todos prestassem um pouco mais de atenção, as ruas estariam vazias."
+          ];
+
+          const quoteList = isAnonymous ? anonQuotes : identifiedQuotes;
+          const quote = quoteList[idx % quoteList.length];
+
+          const petDate = new Date(pet.created_at);
+          const diffHours = Math.floor((new Date().getTime() - petDate.getTime()) / (1000 * 60 * 60));
+          let dateStr = diffHours < 24 ? `Há ${diffHours === 0 ? 'pouco tempo' : diffHours + ' horas'}` : `Há ${Math.floor(diffHours/24)} dias`;
+
+          return {
+            id: pet.id,
+            name: name,
+            quote: quote,
+            date: dateStr,
+            image: pet.images[0]
+          };
+        });
+
+        if (realHeroes.length > 0) {
+          // Se tivermos heróis reais, mostramos eles. Se forem poucos (< 3), completamos com mocks.
+          // Se forem muitos, mostramos todos os reais.
+          const finalHeroes = realHeroes.length < 3 
+            ? [...realHeroes, ...mockHeroes.slice(0, 3 - realHeroes.length)]
+            : realHeroes;
+          setHeroes(finalHeroes);
+        } else {
+          setHeroes(mockHeroes);
+        }
+      } catch (e) {
+        console.error("Erro ao carregar heróis reais:", e);
+        setHeroes(mockHeroes);
+      }
+    };
+    
+    fetchHeroes();
+  }, []);
+
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ["start end", "end start"],
@@ -55,7 +116,7 @@ export function HeroesCarousel() {
       </div>
 
       <motion.div style={{ x: xTransform }} className="flex gap-6 px-6 md:px-[calc((100vw-80rem)/2+1.5rem)]">
-        {mockHeroes.map((hero, idx) => (
+        {heroes.map((hero, idx) => (
           <motion.div
             key={hero.id}
             initial={{ opacity: 0, y: 30 }}

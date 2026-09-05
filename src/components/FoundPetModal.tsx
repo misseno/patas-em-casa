@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
@@ -47,7 +47,7 @@ const cap = (s: string) => {
   return res;
 };
 
-// --- COMPONENTES AUXILIARES (FORA PARA EVITAR REMOUNT) ---
+// --- COMPONENTES AUXILIARES ---
 
 const StepBar = React.memo(({ step, total }: { step: number; total: number }) => (
   <div className="flex items-center gap-2 mb-8">
@@ -81,11 +81,17 @@ const Field = React.memo(({ label, error, children }: { label: string; error?: s
   </div>
 ));
 
-// --- ETAPA 1 ---
+// --- ETAPA 1: FOTOS E DETALHES ---
 function Step1Base({ data, setData, onNext }: any) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isAiScanning, setIsAiScanning] = useState(false);
+  const [showSourceMenu, setShowSourceMenu] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+
   const validate = () => {
     const e: Record<string, string> = {};
+    if (data.fotos.length === 0) e.fotos = 'Adicione pelo menos uma foto para nos ajudar a identificar o pet';
     if (!data.especie) e.especie = 'Selecione a espécie';
     if (data.cores.length === 0) e.cores = 'Selecione pelo menos uma cor';
     if (!data.racaNaoSei && !data.raca) e.raca = 'Informe a raça ou marque "Não sei"';
@@ -100,74 +106,31 @@ function Step1Base({ data, setData, onNext }: any) {
     }));
   };
 
-  return (
-    <div className="space-y-5">
-      <Field label="Nome provisório (opcional)">
-        <input value={data.nome} onChange={e => setData((d: any) => ({ ...d, nome: cap(e.target.value) }))} placeholder="Ex: Corgi da Rua 5" className="w-full p-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30" style={{ backgroundColor: THEME.bg }} />
-      </Field>
-
-      <Field label="Espécie *" error={errors.especie}>
-        <div className="flex gap-3">
-          {[{ v: 'cao', l: '🐶 Cão' }, { v: 'gato', l: '🐱 Gato' }, { v: 'outro', l: '🐾 Outro' }].map(({ v, l }) => (
-            <button key={v} type="button" onClick={() => setData((d: any) => ({ ...d, especie: v as any }))} className="flex-1 py-3 rounded-2xl text-sm font-bold transition-all" style={{ backgroundColor: data.especie === v ? THEME.primary : THEME.bg, color: data.especie === v ? 'white' : 'inherit' }}>{l}</button>
-          ))}
-        </div>
-      </Field>
-
-      <Field label="Raça *" error={errors.raca}>
-        <BreedSelector 
-          especie={data.especie} 
-          value={data.raca} 
-          onChange={(val) => setData((d: any) => ({ ...d, raca: val, racaNaoSei: false }))} 
-          disabled={data.racaNaoSei}
-          themeColor={THEME.primary}
-        />
-        <label className="flex items-center gap-2 mt-3 cursor-pointer group">
-          <input type="checkbox" className="w-4 h-4 rounded accent-[#06D6A0]" checked={data.racaNaoSei} onChange={e => setData((d: any) => ({ ...d, racaNaoSei: e.target.checked, raca: e.target.checked ? '' : data.raca }))} />
-          <span className="text-xs font-bold opacity-50 group-hover:opacity-100 transition-opacity">Não sei a raça</span>
-        </label>
-      </Field>
-
-      <Field label="Cores *" error={errors.cores}>
-        <div className="flex flex-wrap gap-2">
-          {CORES_OPCOES.map(cor => (
-            <button key={cor} type="button" onClick={() => toggleCor(cor)} className="px-4 py-2 rounded-full text-xs font-bold transition-all" style={{ backgroundColor: data.cores.includes(cor) ? THEME.primary : THEME.bg, color: data.cores.includes(cor) ? 'white' : 'inherit' }}>{cor}</button>
-          ))}
-        </div>
-      </Field>
-      <button onClick={() => validate() && onNext()} className="w-full py-4 rounded-full text-white font-bold shadow-lg transition-transform hover:scale-[1.02]" style={{ backgroundColor: THEME.primary }}>Próximo: Fotos e Detalhes <ArrowRight size={18} className="inline ml-2" /></button>
-    </div>
-  );
-}
-
-const Step1 = React.memo(Step1Base);
-
-// --- ETAPA 2 ---
-function Step2Base({ data, setData, onNext, onBack }: any) {
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [isAiScanning, setIsAiScanning] = useState(false);
-  const [showSourceMenu, setShowSourceMenu] = useState(false);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
-
   const handleFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).slice(0, 6 - data.fotos.length);
     if (files.length > 0) {
       setData((d: any) => ({ ...d, fotos: [...d.fotos, ...files].slice(0, 6) }));
       
-          // Simular Reconhecimento de IA
-          setIsAiScanning(true);
-          setTimeout(() => {
-            const found = data.especie === 'cao' ? 'Golden Retriever' : 'Siamês';
-            setData((d: any) => ({ ...d, raca: found, racaNaoSei: false }));
-            setIsAiScanning(false);
-          }, 1500);
+      // Simular Reconhecimento de IA para preenchimento automático
+      setIsAiScanning(true);
+      setTimeout(() => {
+        setData((d: any) => ({ 
+          ...d, 
+          especie: d.especie || 'cao', 
+          raca: d.raca || 'Vira-lata (SRD)', 
+          cores: d.cores.length > 0 ? d.cores : ['Caramelo'],
+          racaNaoSei: false 
+        }));
+        setIsAiScanning(false);
+      }, 1500);
     }
   };
+
   return (
     <div className="space-y-6">
-       <div>
-        <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Fotos do Pet Encontrado</label>
+      {/* 1. FOTOS NO TOPO */}
+      <div>
+        <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Tire uma foto (a IA fará o resto!)</label>
         <div className="grid grid-cols-3 gap-3">
           {data.fotos.map((file: any, idx: number) => (
             <div key={idx} className="relative aspect-square rounded-2xl overflow-hidden"><img src={URL.createObjectURL(file)} className="w-full h-full object-cover" /><button onClick={() => setData((d: any) => ({ ...d, fotos: d.fotos.filter((_: any, i: any) => i !== idx) }))} className="absolute top-1 right-1 bg-black/50 text-white rounded-full p-1"><X size={10} /></button></div>
@@ -183,7 +146,7 @@ function Step2Base({ data, setData, onNext, onBack }: any) {
                 }
               }} 
               className="aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 relative overflow-hidden" 
-              style={{ borderColor: `${THEME.primary}40` }}
+              style={{ borderColor: `${THEME.primary}40`, backgroundColor: data.fotos.length === 0 ? `${THEME.primary}10` : 'transparent' }}
             >
               {isAiScanning ? (
                 <div className="absolute inset-0 bg-[#06D6A0]/10 flex flex-col items-center justify-center animate-pulse">
@@ -192,15 +155,16 @@ function Step2Base({ data, setData, onNext, onBack }: any) {
                 </div>
               ) : (
                 <>
-                  <Camera size={22} />
+                  <Camera size={22} color={data.fotos.length === 0 ? THEME.primary : 'currentColor'} />
                   <span className="text-[10px] font-bold uppercase tracking-widest opacity-40">Adicionar</span>
                 </>
               )}
             </button>
           )}
         </div>
+        {errors.fotos && <p className="text-xs text-[#CC5833] mt-1 flex items-center gap-1"><AlertCircle size={12} />{errors.fotos}</p>}
 
-        {/* Action Sheet de Fotos (Estilo Steve Jobs) */}
+        {/* Action Sheet de Fotos */}
         <AnimatePresence>
           {showSourceMenu && (
             <>
@@ -248,21 +212,58 @@ function Step2Base({ data, setData, onNext, onBack }: any) {
         <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFiles} className="hidden" />
         <input ref={galleryInputRef} type="file" accept="image/*" multiple onChange={handleFiles} className="hidden" />
       </div>
-      <Field label="Descreva como ele está">
-        <textarea value={data.comportamento} onChange={e => setData((d: any) => ({ ...d, comportamento: cap(e.target.value) }))} rows={4} placeholder="Ex: Está assustado mas é dócil. Tem uma mancha branca no peito..." className="w-full p-4 rounded-2xl outline-none text-sm font-medium resize-none shadow-inner" style={{ backgroundColor: THEME.bg }} />
+
+      <Field label="Nome na plaquinha (se tiver)">
+        <input value={data.nome} onChange={e => setData((d: any) => ({ ...d, nome: cap(e.target.value) }))} placeholder="Ex: Bob, Corgi da Rua 5" className="w-full p-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30" style={{ backgroundColor: THEME.bg }} />
       </Field>
-      <div className="flex gap-3">
-        <button onClick={onBack} className="px-6 py-4 rounded-full font-bold text-sm bg-gray-100">Voltar</button>
-        <button onClick={onNext} className="flex-1 py-4 rounded-full text-white font-bold shadow-lg transition-transform hover:scale-[1.02]" style={{ backgroundColor: THEME.primary }}>Próximo: Local e Abrigo <ArrowRight size={18} className="inline ml-2" /></button>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Field label="Espécie *" error={errors.especie}>
+          <div className="flex gap-2">
+            {[{ v: 'cao', l: '🐶 Cão' }, { v: 'gato', l: '🐱 Gato' }, { v: 'outro', l: '🐾 Outro' }].map(({ v, l }) => (
+              <button key={v} type="button" onClick={() => setData((d: any) => ({ ...d, especie: v as any }))} className="flex-1 py-3 rounded-2xl text-[11px] font-bold transition-all" style={{ backgroundColor: data.especie === v ? THEME.primary : THEME.bg, color: data.especie === v ? 'white' : 'inherit' }}>{l}</button>
+            ))}
+          </div>
+        </Field>
+  
+        <Field label="Raça *" error={errors.raca}>
+          <div className="relative">
+            <BreedSelector 
+              especie={data.especie || 'cao'} 
+              value={data.raca} 
+              onChange={(val) => setData((d: any) => ({ ...d, raca: val, racaNaoSei: false }))} 
+              disabled={data.racaNaoSei}
+              themeColor={THEME.primary}
+            />
+            <label className="flex items-center gap-2 mt-2 cursor-pointer group">
+              <input type="checkbox" className="w-3 h-3 rounded accent-[#06D6A0]" checked={data.racaNaoSei} onChange={e => setData((d: any) => ({ ...d, racaNaoSei: e.target.checked, raca: e.target.checked ? '' : data.raca }))} />
+              <span className="text-[10px] font-bold opacity-50 group-hover:opacity-100 transition-opacity">Não sei a raça</span>
+            </label>
+          </div>
+        </Field>
       </div>
+
+      <Field label="Cores *" error={errors.cores}>
+        <div className="flex flex-wrap gap-2">
+          {CORES_OPCOES.map(cor => (
+            <button key={cor} type="button" onClick={() => toggleCor(cor)} className="px-3 py-1.5 rounded-full text-[11px] font-bold transition-all" style={{ backgroundColor: data.cores.includes(cor) ? THEME.primary : THEME.bg, color: data.cores.includes(cor) ? 'white' : 'inherit' }}>{cor}</button>
+          ))}
+        </div>
+      </Field>
+
+      <Field label="Descreva como ele está">
+        <textarea value={data.comportamento} onChange={e => setData((d: any) => ({ ...d, comportamento: cap(e.target.value) }))} rows={2} placeholder="Ex: Está assustado mas é dócil. Tem uma coleira azul..." className="w-full p-3 rounded-2xl outline-none text-sm font-medium resize-none shadow-inner" style={{ backgroundColor: THEME.bg }} />
+      </Field>
+
+      <button onClick={() => validate() && onNext()} className="w-full py-4 rounded-full text-white font-bold shadow-lg transition-transform hover:scale-[1.02]" style={{ backgroundColor: THEME.primary }}>Próximo: Onde ele está <ArrowRight size={18} className="inline ml-2" /></button>
     </div>
   );
 }
 
-const Step2 = React.memo(Step2Base);
+const Step1 = React.memo(Step1Base);
 
-// --- ETAPA 3 ---
-function Step3Base({ data, setData, onNext, onBack, isSubmitting }: any) {
+// --- ETAPA 2: LOCAL E ABRIGO ---
+function Step2Base({ data, setData, onNext, onBack, isSubmitting }: any) {
   const [isFetchingGps, setIsFetchingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -372,27 +373,53 @@ function Step3Base({ data, setData, onNext, onBack, isSubmitting }: any) {
   );
 }
 
-const Step3 = React.memo(Step3Base);
+const Step2 = React.memo(Step2Base);
 
-// --- ETAPA 4 ---
-function Step4({ onClose }: any) {
+// --- ETAPA 3: SUCESSO ---
+function Step3({ onClose, matches }: any) {
   return (
     <div className="text-center py-6">
       <div className="w-20 h-20 rounded-full bg-green-100 text-green-600 flex items-center justify-center mx-auto mb-6"><CheckCircle2 size={40} /></div>
       <h3 className="text-2xl font-black mb-2">Reportado com sucesso!</h3>
-      <p className="opacity-60 mb-8 text-sm">Nossa IA já está varrendo os bancos de pets perdidos para encontrar o dono.</p>
+      <p className="opacity-60 mb-6 text-sm">Nossa IA analisou a foto e procurou no banco de dados.</p>
+      
+      {matches && matches.length > 0 ? (
+        <div className="mb-8 text-left bg-[#F2F0E9] p-4 rounded-2xl">
+          <p className="text-xs font-bold uppercase tracking-widest opacity-50 mb-3">Pets Parecidos Encontrados ({matches.length})</p>
+          <div className="flex flex-col gap-3 max-h-40 overflow-y-auto">
+            {matches.map((m: any) => (
+              <div key={m.id} className="flex items-center gap-3 bg-white p-3 rounded-xl shadow-sm">
+                <div className="flex-1">
+                  <p className="text-sm font-bold">{m.name}</p>
+                  <p className="text-[10px] opacity-60 uppercase font-bold">{m.breed}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-black text-[#06D6A0]">{(m.similarity * 100).toFixed(0)}% Match</p>
+                  <p className="text-[10px] opacity-40">{m.distance_km ? `${m.distance_km.toFixed(1)}km` : 'Distância dist.'}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm font-bold text-[#CC5833] mb-8 p-4 bg-[#CC5833]/10 rounded-2xl">
+          Nenhum match com +85% de semelhança encontrado no momento. Vamos ficar de olho no radar!
+        </p>
+      )}
+
       <button onClick={onClose} className="w-full py-4 rounded-full text-white font-bold shadow-lg" style={{ backgroundColor: THEME.accent }}>Voltar ao Início</button>
     </div>
   );
 }
 
 // --- CONSTANTES ---
-const STEP_TITLES = ['Quem você encontrou?', 'Fotos e Detalhes', 'Onde ele está?', 'Obrigado Herói!'];
+const STEP_TITLES = ['Identificação pela Foto', 'Onde ele está?', 'Obrigado Herói!'];
 
 // --- COMPONENTE PRINCIPAL ---
 export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetModalProps) {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [matches, setMatches] = useState<any[]>([]);
   const [data, setData] = useState<FormData>({ 
     nome: '', especie: '', raca: '', racaNaoSei: false, idade: '', sexo: '', cores: [], 
     detalhesColeira: '', fotos: [], comportamento: '', localizacaoTipo: 'gps', 
@@ -401,11 +428,11 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
   });
 
   const handleNext = async () => {
-    if (step === 2) {
+    if (step === 1) { // Agora Step 1 é o último antes do submit (0 e 1 são forms, 2 é sucesso)
       setIsSubmitting(true);
       try {
         const { fotos, ...rest } = data;
-        await PetService.create({ 
+        const res = await PetService.create({ 
           owner_id: userId || '00000000-0000-0000-0000-000000000000', 
           type: 'found', 
           name: rest.nome || 'Pet Encontrado', 
@@ -419,8 +446,20 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
           }, 
           status: 'active' 
         }, fotos);
+        
+        // BUSCA DE MATCHES REAIS NA IA!
+        if (res.embedding) {
+          try {
+            console.log("Procurando matches reais com o vetor gerado...");
+            const foundMatches = await PetService.findMatches(res.embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85);
+            setMatches(foundMatches);
+          } catch (matchErr) {
+            console.error("Erro ao buscar matches:", matchErr);
+          }
+        }
+
         if (onSuccess) onSuccess();
-        setStep(3);
+        setStep(2);
       } catch { alert('Erro ao salvar reporte.'); } finally { setIsSubmitting(false); }
     } else { setStep(step + 1); }
   };
@@ -443,11 +482,10 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
            <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><X size={16} /></button>
         </div>
         <div className="p-8">
-          {step < 3 && <StepBar step={step} total={3} />}
+          {step < 2 && <StepBar step={step} total={2} />}
           {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} />}
-          {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} />}
-          {step === 2 && <Step3 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(1)} isSubmitting={isSubmitting} />}
-          {step === 3 && <Step4 onClose={onClose} />}
+          {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} isSubmitting={isSubmitting} />}
+          {step === 2 && <Step3 onClose={onClose} matches={matches} />}
         </div>
       </div>
     </div>

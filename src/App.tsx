@@ -7,6 +7,7 @@ import { AuthModal } from './components/AuthModal';
 import { HeroesCarousel } from './components/HeroesCarousel';
 import { GateModal } from './components/GateModal';
 import { ReunionMap } from './components/ReunionMap';
+import { SinalDeLuzOverlay } from './components/SinalDeLuzOverlay';
 import { MapContainer, TileLayer } from 'react-leaflet';
 import { NotificationToast, type Notification } from './components/NotificationToast';
 import { PetService } from './lib/PetService';
@@ -31,6 +32,7 @@ import {
   Settings,
   LayoutGrid,
   Zap,
+  Sparkles,
   Map as MapIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -46,10 +48,45 @@ const THEME = {
 
 // --- DADOS FICTÍCIOS ---
 const MOCK_PETS = [
-  { id: 1, name: "Tobias", status: "lost", breed: "Golden Retriever", loc: "Sintra, Lisboa", time: "Há 2h", img: "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=800", desc: "O Tobias é muito dócil mas está assustado. Fugiu durante o passeio perto do Palácio da Pena.", especie: 'cao', porte: 'Grande' },
-  { id: 2, name: "Luna", status: "found", breed: "Siamês", loc: "Cedofeita, Porto", time: "Há 5h", img: "https://images.unsplash.com/photo-1513245543132-31f507417b26?auto=format&fit=crop&q=80&w=800", desc: "Encontrada no jardim do prédio. Estava com muita fome.", especie: 'gato', porte: 'Pequeno' },
-  { id: 3, name: "Milo", status: "adopt", breed: "Corgi SRD", loc: "Benfica, Lisboa", time: "Hoje", img: "https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&q=80&w=800", desc: "O Milo precisa de um lar amoroso! Estava abandonado, mas agora está castrado e cheio de amor.", especie: 'cao', porte: 'Pequeno' },
-  { id: 4, name: "Max", status: "lost", breed: "SRD", loc: "Campinas, SP", time: "Há 1 dia", img: "https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?auto=format&fit=crop&q=80&w=800", desc: "Porte médio, castanho. Fugiu de casa assustado com trovões.", especie: 'cao', porte: 'Médio' }
+  { 
+    id: 1, 
+    name: "Tobias", 
+    status: "lost", 
+    breed: "Golden Retriever", 
+    loc: "Sintra, Lisboa", 
+    time: "Há 2h", 
+    img: "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=800", 
+    desc: "O Tobias é muito dócil mas está assustado. Fugiu durante o passeio perto do Palácio da Pena.", 
+    especie: 'cao', 
+    porte: 'Grande',
+    location: { lat: 38.7875, lng: -9.3906 } 
+  },
+  { 
+    id: 2, 
+    name: "Luna", 
+    status: "found", 
+    breed: "Siamês", 
+    loc: "Cedofeita, Porto", 
+    time: "Há 5h", 
+    img: "https://images.unsplash.com/photo-1513245543132-31f507417b26?auto=format&fit=crop&q=80&w=800", 
+    desc: "Encontrada no jardim do prédio. Estava com muita fome.", 
+    especie: 'gato', 
+    porte: 'Pequeno',
+    location: { lat: 41.1579, lng: -8.6291 } 
+  },
+  { 
+    id: 3, 
+    name: "Milo", 
+    status: "adopt", 
+    breed: "Corgi SRD", 
+    loc: "Benfica, Lisboa", 
+    time: "Hoje", 
+    img: "https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&q=80&w=800", 
+    desc: "O Milo precisa de um lar amoroso! Estava abandonado, mas agora está castrado e cheio de amor.", 
+    especie: 'cao', 
+    porte: 'Pequeno',
+    location: { lat: 38.7500, lng: -9.2000 } 
+  }
 ];
 
 async function handleGpsAddr(lat: number, lng: number) {
@@ -83,7 +120,9 @@ const App: React.FC = () => {
   const [showReunionMap, setShowReunionMap] = useState(false);
   const [isMapView, setIsMapView] = useState(false);
   const [isGuestMode, setIsGuestMode] = useState(false);
-  const [pets, setPets] = useState<any[]>(MOCK_PETS);
+  const [pets, setPets] = useState<any[]>([]);
+  const [showSinalDeLuz, setShowSinalDeLuz] = useState(false);
+  const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any } | null>(null);
 
   const isLoggedIn = !!currentUser;
 
@@ -114,6 +153,7 @@ const App: React.FC = () => {
           breed: p.breed,
           status: p.type === 'lost' ? 'lost' : p.type === 'found' ? 'found' : 'adopt',
           loc: p.location?.address || 'Localização não informada',
+          location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
           time: 'Recente', 
           img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
           desc: p.description,
@@ -121,6 +161,10 @@ const App: React.FC = () => {
           porte: 'Médio' 
         }));
         setPets(mapped);
+      } else {
+        // Se não houver nada no Supabase, podemos manter os mocks para não ficar vazio na primeira vez
+        // ou deixar vazio. O usuário pediu para carregar do Supabase.
+        setPets([]); 
       }
     } catch (err) {
       console.error('Erro ao carregar do Supabase:', err);
@@ -129,6 +173,18 @@ const App: React.FC = () => {
 
   useEffect(() => {
     loadPets();
+
+    // Inscrição Real-time para atualizações dinâmicas
+    const channel = supabase
+      .channel('pets-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pets' }, () => {
+        loadPets();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   // Monitorar Autenticação Real do Supabase
@@ -263,14 +319,28 @@ const App: React.FC = () => {
 
             <button 
               onClick={() => {
-                addNotification({ title: 'MATCH ENCONTRADO! 🚨', message: 'IA detectou 94% de semelhança com o Tobias em Sintra!', type: 'match', duration: 10000 });
+                // Pegar os dois primeiros pets para simular (como solicitado pelo usuário)
+                const petTutor = pets.length > 0 ? pets[0] : MOCK_PETS[0];
+                const petEncontrado = pets.length > 1 ? pets[1] : MOCK_PETS[1];
+                
+                setMatchInfo({ 
+                  tutor: petTutor, 
+                  encontrado: petEncontrado 
+                });
+                
+                addNotification({ 
+                  title: 'SINAL DE LUZ! 🚨', 
+                  message: `Detectamos uma conexão de esperança para o ${petTutor.name}!`, 
+                  type: 'match', 
+                  duration: 8000 
+                });
+                
                 setShowSimPanel(false);
-                setSelectedPet(MOCK_PETS[0]); // Seleciona o Tobias
-                setTimeout(() => setShowReunionMap(true), 1500); // Abre o mapa após a emoção da notificação
+                setTimeout(() => setShowSinalDeLuz(true), 1000);
               }}
               className="w-full py-3 px-4 rounded-xl bg-[#CC5833] text-[10px] font-bold text-left text-white shadow-lg shadow-[#CC5833]/20 hover:scale-[1.02] transition-all uppercase tracking-tight"
             >
-              3. Simular Match IA (Owner)
+              3. Simular Sinal de Luz (Match)
             </button>
 
             <button 
@@ -301,6 +371,20 @@ const App: React.FC = () => {
           <ReunionMap pet={selectedPet} onClose={() => setShowReunionMap(false)} />
         )}
       </AnimatePresence>
+
+      <SinalDeLuzOverlay 
+        isOpen={showSinalDeLuz}
+        onClose={() => setShowSinalDeLuz(false)}
+        onConfirm={() => {
+          setShowSinalDeLuz(false);
+          if (matchInfo) {
+            setSelectedPet(matchInfo.encontrado);
+            setTimeout(() => setShowReunionMap(true), 600);
+          }
+        }}
+        petTutor={matchInfo?.tutor || { name: 'Seu Pet', img: '' }}
+        petEncontrado={matchInfo?.encontrado || { name: 'Pet Avistado', img: '', loc: '' }}
+      />
 
       {/* NAVBAR */}
       <nav className={`fixed top-6 left-1/2 -translate-x-1/2 z-50 transition-all duration-500 flex items-center justify-between px-6 py-3 rounded-full border border-white/20 shadow-2xl ${isScrolled ? 'w-[90%] md:w-[600px]' : 'w-[95%] md:w-[800px]'} `} style={{ backgroundColor: THEME.glass, backdropFilter: 'blur(16px)' }}>
@@ -469,8 +553,20 @@ const App: React.FC = () => {
                     {/* Pílulas de Status */}
                     <div className="absolute top-5 left-5 z-10 flex flex-col gap-1.5 items-start">
                       {pet.status === 'lost' && <span className="px-3 py-1 bg-[#EF4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Perdido</span>}
-                      {pet.status === 'found' && <span className="px-3 py-1 bg-[#06D6A0] text-[#2E4036] text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Encontrado</span>}
+                      {pet.status === 'found' && <span className="px-3 py-1 bg-[#F59E0B] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Avistado</span>}
                       {pet.status === 'adopt' && <span className="px-3 py-1 bg-[#CC5833] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Adoção</span>}
+                      
+                      {/* Selo Mágico: Sinal de Luz (Match Detectado) */}
+                      {pet.status === 'found' && (
+                        <motion.div 
+                          animate={{ opacity: [0.5, 1, 0.5] }}
+                          transition={{ duration: 2, repeat: Infinity }}
+                          className="px-3 py-1 bg-gradient-to-r from-[#CC5833] to-[#ef4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-[0_0_20px_rgba(204,88,51,0.5)] flex items-center gap-1.5"
+                        >
+                          <Sparkles size={10} /> Sinal de Luz
+                        </motion.div>
+                      )}
+
                       <span className="px-2 py-1 bg-white/95 backdrop-blur text-[#2E4036]/60 text-[8px] font-black uppercase tracking-tighter rounded-md shadow-sm border border-black/5">Há {pet.time}</span>
                     </div>
 
@@ -548,7 +644,7 @@ const App: React.FC = () => {
                 <img src={selectedPet.img} alt={selectedPet.name} className="w-full h-full object-cover" />
                 <div className="absolute top-6 left-6 flex gap-2">
                     {selectedPet.status === 'lost' && <span className="px-4 py-2 bg-red-500 text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET PERDIDO</span>}
-                    {selectedPet.status === 'found' && <span className="px-4 py-2 bg-[#06D6A0] text-[#2E4036] text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET ENCONTRADO</span>}
+                    {selectedPet.status === 'found' && <span className="px-4 py-2 bg-[#F59E0B] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET AVISTADO</span>}
                     {selectedPet.status === 'adopt' && <span className="px-4 py-2 bg-[#CC5833] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PARA ADOÇÃO</span>}
                 </div>
                 <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-black/80 to-transparent p-10 pt-20">
@@ -591,7 +687,12 @@ const App: React.FC = () => {
                   )}
                   {selectedPet.status === 'found' && (
                     <button 
-                      onClick={() => setShowReunionMap(true)}
+                      onClick={() => {
+                        // Simular que o pet do tutor é o primeiro da lista
+                        const meuPet = pets.find(p => p.status === 'lost') || pets[0];
+                        setMatchInfo({ tutor: meuPet, encontrado: selectedPet });
+                        setShowSinalDeLuz(true);
+                      }}
                       className="w-full py-5 rounded-[2rem] bg-[#06D6A0] text-[#2E4036] font-black text-lg shadow-xl shadow-[#06D6A0]/20 hover:scale-[1.02] transition-transform"
                     >
                       Esse pet é meu!

@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   Phone,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  User
 } from 'lucide-react';
 
 import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet';
@@ -27,6 +28,10 @@ interface ReunionMapProps {
     img: string;
     loc: string;
     status: string;
+    location: {
+      lat: number;
+      lng: number;
+    };
   };
   onClose: () => void;
 }
@@ -34,7 +39,7 @@ interface ReunionMapProps {
 export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
   const [showPath, setShowPath] = useState(false);
   const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
-  const [hearts, setHearts] = useState<{ id: number; x: number }[]>([]);
+  const [hearts, setHearts] = useState<{ id: number; x: number; size: number }[]>([]);
   const [communityCount, setCommunityCount] = useState(124);
   const [messages, setMessages] = useState<string[]>([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -81,7 +86,14 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
     if (userPos) fetchRoute();
     
     const heartInterval = setInterval(() => {
-      setHearts(prev => [...prev.slice(-20), { id: Date.now(), x: Math.random() * 100 }]);
+      setHearts(prev => [
+        ...prev.slice(-20), 
+        { 
+          id: Date.now(), 
+          x: Math.random() * 100,
+          size: 20 + Math.random() * 20
+        }
+      ]);
       setCommunityCount(c => c + (Math.random() > 0.8 ? 1 : 0));
     }, 600);
 
@@ -143,7 +155,8 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
               opacity={0.8} 
             />
           )}
-          <Marker position={userPos} icon={userIcon} /><Marker position={petPos} icon={petIcon} />
+          {userPos && <Marker position={userPos} icon={userIcon} />}
+          <Marker position={petPos} icon={petIcon} />
         </MapContainer>
 
         {/* FEED DE CORAÇÕES (MÁGICO) */}
@@ -158,7 +171,7 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
                 transition={{ duration: 4.5, ease: "easeOut" }}
                 className="absolute text-[#CC5833]"
               >
-                <Heart fill="currentColor" size={20 + Math.random() * 20} className="opacity-40" />
+                <Heart fill="currentColor" size={h.size} className="opacity-40" />
               </motion.div>
             ))}
           </AnimatePresence>
@@ -242,23 +255,24 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
                   <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
                      <Heart size={120} fill="currentColor" className="text-[#CC5833]" />
                   </div>
-                  
-                  <div className="flex items-center gap-6 mb-8 relative z-10">
+                                    <div className="flex items-center gap-6 mb-8 relative z-10">
                     <div className="relative">
-                       <img src="https://i.pravatar.cc/150?img=11" className="w-20 h-20 rounded-[1.8rem] object-cover shadow-2xl border-4 border-white" alt="Hero" />
+                       <div className="w-20 h-20 rounded-[1.8rem] bg-[#2E4036] flex items-center justify-center text-white shadow-2xl border-4 border-white overflow-hidden">
+                          <User size={40} />
+                       </div>
                        <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-[#06D6A0] rounded-full flex items-center justify-center text-[#2E4036] border-4 border-[#F2F0E9]">
                           <CheckCircle2 size={14} />
                        </div>
                     </div>
                     <div>
                        <p className="text-[10px] font-black uppercase opacity-40 mb-1 leading-none tracking-widest">Herói da Vez</p>
-                       <h4 className="text-2xl font-black text-[#2E4036]">Ricardo Mendes</h4>
+                       <h4 className="text-2xl font-black text-[#2E4036]">Herói Anônimo</h4>
                     </div>
                   </div>
 
                   <div className="bg-white/50 backdrop-blur px-6 py-5 rounded-[2rem] border border-white/50 relative z-10">
                      <p className="text-base font-medium text-[#2E4036] leading-relaxed italic">
-                        "O {pet.name} está são e salvo aqui comigo. Tirei essa foto agora para você ficar tranquilo. Estamos te esperando!"
+                        "O pet {pet.name} foi encontrado e está sendo bem cuidado. O reencontro está próximo!"
                      </p>
                   </div>
                </div>
@@ -290,7 +304,10 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
             {/* BARRA DE AÇÕES (FIXA NA BASE DA SIDEBAR) */}
             <div className="p-8 md:p-12 bg-white/80 backdrop-blur-xl border-t border-black/5 grid grid-cols-4 gap-3">
                <button 
-                 onClick={() => window.open(`https://www.google.com/maps/dir/?api=1&origin=${userPos[0]},${userPos[1]}&destination=${petPos[0]},${petPos[1]}`, '_blank')}
+                 onClick={() => {
+                   const origin = userPos ? `${userPos[0]},${userPos[1]}` : '';
+                   window.open(`https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${petPos[0]},${petPos[1]}`, '_blank');
+                 }}
                  className="col-span-2 py-6 rounded-[2rem] bg-[#2E4036] text-white font-black text-[11px] uppercase tracking-[0.2em] shadow-xl hover:scale-[1.03] active:scale-95 transition-all flex items-center justify-center gap-2"
                >
                   Traçar Rota <CornerUpRight size={16} />
