@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
-  PenLine, Share2, CheckCircle2, AlertCircle, Loader2
+  PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Tag
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
 import { BreedSelector } from './BreedSelector';
@@ -18,6 +18,7 @@ interface FormData {
   cores: string[];
   detalhesColeira: string;
   fotos: File[];
+  fotoPlaquinha?: File | null;
   comportamento: string;
   gpsLat: number | null;
   gpsLng: number | null;
@@ -81,13 +82,15 @@ const Field = React.memo(({ label, error, children }: { label: string; error?: s
   </div>
 ));
 
-// --- ETAPA 1: FOTOS E DETALHES ---
 function Step1Base({ data, setData, onNext }: any) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isAiScanning, setIsAiScanning] = useState(false);
   const [showSourceMenu, setShowSourceMenu] = useState(false);
+  const [showTagSourceMenu, setShowTagSourceMenu] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const tagCameraInputRef = useRef<HTMLInputElement>(null);
+  const tagGalleryInputRef = useRef<HTMLInputElement>(null);
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -123,6 +126,31 @@ function Step1Base({ data, setData, onNext }: any) {
         }));
         setIsAiScanning(false);
       }, 1500);
+    }
+  };
+
+  const handleTagFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setData((d: any) => {
+        const existingFotos = d.fotos || [];
+        return {
+          ...d,
+          fotoPlaquinha: file,
+          fotos: existingFotos.length < 6 ? [...existingFotos, file] : existingFotos
+        };
+      });
+    }
+  };
+
+  const removeTagFile = () => {
+    if (data.fotoPlaquinha) {
+      const tagFile = data.fotoPlaquinha;
+      setData((d: any) => ({
+        ...d,
+        fotoPlaquinha: null,
+        fotos: (d.fotos || []).filter((f: File) => f !== tagFile)
+      }));
     }
   };
 
@@ -164,7 +192,7 @@ function Step1Base({ data, setData, onNext }: any) {
         </div>
         {errors.fotos && <p className="text-xs text-[#CC5833] mt-1 flex items-center gap-1"><AlertCircle size={12} />{errors.fotos}</p>}
 
-        {/* Action Sheet de Fotos */}
+        {/* Action Sheet de Fotos do Pet */}
         <AnimatePresence>
           {showSourceMenu && (
             <>
@@ -214,7 +242,108 @@ function Step1Base({ data, setData, onNext }: any) {
       </div>
 
       <Field label="Nome na plaquinha (se tiver)">
-        <input value={data.nome} onChange={e => setData((d: any) => ({ ...d, nome: cap(e.target.value) }))} placeholder="Ex: Bob, Corgi da Rua 5" className="w-full p-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30" style={{ backgroundColor: THEME.bg }} />
+        <div className="relative flex items-center">
+          <input 
+            value={data.nome} 
+            onChange={e => setData((d: any) => ({ ...d, nome: cap(e.target.value) }))} 
+            placeholder="Ex: Bob, Corgi da Rua 5" 
+            className="w-full p-4 pr-32 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30 transition-all" 
+            style={{ backgroundColor: THEME.bg }} 
+          />
+
+          <div className="absolute right-2 flex items-center gap-2">
+            {data.fotoPlaquinha ? (
+              <div className="flex items-center gap-1.5 bg-white py-1 px-2 rounded-xl shadow-sm border border-[#06D6A0]/40">
+                <div className="relative w-7 h-7 rounded-lg overflow-hidden border border-[#06D6A0]">
+                  <img src={URL.createObjectURL(data.fotoPlaquinha)} alt="Foto Plaquinha" className="w-full h-full object-cover" />
+                </div>
+                <button 
+                  type="button" 
+                  onClick={removeTagFile} 
+                  className="p-1 rounded-full text-black/40 hover:text-black hover:bg-black/5 transition-colors"
+                  title="Remover foto da plaquinha"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ) : (
+              <button 
+                type="button"
+                onClick={() => {
+                  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+                  if (isMobile) {
+                    setShowTagSourceMenu(true);
+                  } else {
+                    tagGalleryInputRef.current?.click();
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#06D6A0]/15 text-[#2E4036] hover:bg-[#06D6A0]/30 active:scale-95 transition-all cursor-pointer"
+                title="Tirar foto da plaquinha com o nome"
+              >
+                <Camera size={14} className="text-[#06D6A0]" />
+                <span className="text-[10px] uppercase font-extrabold tracking-wider hidden sm:inline">Foto Plaquinha</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {data.fotoPlaquinha && (
+          <p className="text-[10px] text-[#06D6A0] font-bold mt-1.5 flex items-center gap-1">
+            <CheckCircle2 size={12} /> Foto da plaquinha anexada com sucesso!
+          </p>
+        )}
+
+        {/* Inputs ocultos para Foto da Plaquinha */}
+        <input ref={tagCameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleTagFile} className="hidden" />
+        <input ref={tagGalleryInputRef} type="file" accept="image/*" onChange={handleTagFile} className="hidden" />
+
+        {/* Action Sheet para Foto da Plaquinha em Dispositivos Móveis */}
+        <AnimatePresence>
+          {showTagSourceMenu && (
+            <>
+              <motion.div 
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setShowTagSourceMenu(false)}
+                className="fixed inset-0 z-[150] bg-black/20 backdrop-blur-sm"
+              />
+              <motion.div 
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                className="fixed bottom-0 left-0 right-0 z-[160] bg-white rounded-t-[2.5rem] p-8 pb-12 shadow-[0_-10px_40px_rgba(0,0,0,0.1)]"
+              >
+                <div className="w-12 h-1.5 bg-black/5 rounded-full mx-auto mb-8" />
+                <h4 className="text-xl font-black text-center mb-1 text-[#2E4036]">Foto da Plaquinha 🏷️</h4>
+                <p className="text-xs text-center opacity-60 mb-8">Tire uma foto bem nítida da plaquinha para ajudar no reencontro</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => { tagCameraInputRef.current?.click(); setShowTagSourceMenu(false); }}
+                    className="flex flex-col items-center gap-4 p-6 rounded-3xl bg-[#F2F0E9] transition-all active:scale-95"
+                  >
+                    <div className="w-12 h-12 rounded-full bg-[#06D6A0] text-white flex items-center justify-center">
+                      <Camera size={24} />
+                    </div>
+                    <span className="text-sm font-bold">Tirar Foto</span>
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => { tagGalleryInputRef.current?.click(); setShowTagSourceMenu(false); }}
+                    className="flex flex-col items-center gap-4 p-6 rounded-3xl bg-[#F2F0E9] transition-all active:scale-95"
+                  >
+                    <div className="w-12 h-12 rounded-full bg-[#2E4036] text-white flex items-center justify-center">
+                      <Share2 size={24} className="rotate-90" />
+                    </div>
+                    <span className="text-sm font-bold">Galeria</span>
+                  </button>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
       </Field>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
