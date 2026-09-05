@@ -63,26 +63,39 @@ const MOCK_PETS = [
   },
   { 
     id: 2, 
-    name: "Luna", 
-    status: "found", 
+    name: "Pet Avistado", 
+    status: "spotted", 
     breed: "Siamês", 
     loc: "Cedofeita, Porto", 
     time: "Há 5h", 
     img: "https://images.unsplash.com/photo-1513245543132-31f507417b26?auto=format&fit=crop&q=80&w=800", 
-    desc: "Encontrada no jardim do prédio. Estava com muita fome.", 
+    desc: "Avistado passeando no jardim do prédio. Estava com fita vermelha mas assustado.", 
     especie: 'gato', 
     porte: 'Pequeno',
     location: { lat: 41.1579, lng: -8.6291 } 
   },
   { 
     id: 3, 
+    name: "Pet Resgatado", 
+    status: "rescued", 
+    breed: "Vira-lata (SRD)", 
+    loc: "Alto da Lapa, São Paulo", 
+    time: "Há 1h", 
+    img: "https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80&w=800", 
+    desc: "Resgatado na calçada da Av. Mercedes pelo Herói da comunidade. Está alimentado e seguro aguardando o tutor.", 
+    especie: 'cao', 
+    porte: 'Médio',
+    location: { lat: -23.5268, lng: -46.7058 } 
+  },
+  { 
+    id: 4, 
     name: "Milo", 
-    status: "adopt", 
+    status: "reunited", 
     breed: "Corgi SRD", 
     loc: "Benfica, Lisboa", 
-    time: "Hoje", 
+    time: "Ontem", 
     img: "https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&q=80&w=800", 
-    desc: "O Milo precisa de um lar amoroso! Estava abandonado, mas agora está castrado e cheio de amor.", 
+    desc: "Reencontrado e devolvido à tutora com sucesso! 🎉 Final Feliz no Patas em Casa.", 
     especie: 'cao', 
     porte: 'Pequeno',
     location: { lat: 38.7500, lng: -9.2000 } 
@@ -148,21 +161,35 @@ const App: React.FC = () => {
     try {
       const data = await PetService.getAll();
       if (data && data.length > 0) {
-        const mapped = data.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          breed: p.breed,
-          status: p.type === 'lost' ? 'lost' : p.type === 'found' ? 'found' : 'adopt',
-          loc: p.location?.address || 'Localização não informada',
-          location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
-          time: 'Recente', 
-          img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
-          images: p.images || [],
-          tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
-          desc: p.description,
-          especie: p.species,
-          porte: 'Médio' 
-        }));
+        const mapped = data.map((p: any) => {
+          let statusType = p.type;
+          if (p.status === 'resolved') {
+            statusType = 'reunited';
+          } else if (p.type === 'found') {
+            statusType = p.name === 'Pet Resgatado' ? 'rescued' : 'spotted';
+          }
+
+          let displayName = p.name;
+          if (displayName === 'Pet Encontrado') {
+            displayName = statusType === 'rescued' ? 'Pet Resgatado' : 'Pet Avistado';
+          }
+
+          return {
+            id: p.id,
+            name: displayName,
+            breed: p.breed,
+            status: statusType,
+            loc: p.location?.address || 'Localização não informada',
+            location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
+            time: 'Recente', 
+            img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
+            images: p.images || [],
+            tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
+            desc: p.description,
+            especie: p.species,
+            porte: 'Médio' 
+          };
+        });
         setPets(mapped);
       } else {
         setPets([]); 
@@ -527,12 +554,19 @@ const App: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col items-end gap-3">
-                   <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-black/5 shadow-sm">
-                     {['all', 'lost', 'found', 'adopt'].map(s => (
-                       <button key={s} onClick={() => setFilter(s)} className={`px-5 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all ${filter === s ? 'bg-[#2E4036] text-white shadow-lg' : 'opacity-40 hover:opacity-100'}`}>
-                         {s === 'all' ? 'Tudo' : s === 'lost' ? 'Perdidos' : s === 'found' ? 'Achados' : 'Adoção'}
-                       </button>
-                     ))}
+                   <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-black/5 shadow-sm overflow-x-auto">
+                      {[
+                        { id: 'all', label: 'Tudo' },
+                        { id: 'lost', label: 'Perdidos' },
+                        { id: 'spotted', label: 'Avistados' },
+                        { id: 'rescued', label: 'Resgatados' },
+                        { id: 'reunited', label: 'Reencontrados 🎉' },
+                        { id: 'adopt', label: 'Adoção' }
+                      ].map(s => (
+                        <button key={s.id} onClick={() => setFilter(s.id)} className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${filter === s.id ? 'bg-[#2E4036] text-white shadow-lg' : 'opacity-40 hover:opacity-100'}`}>
+                          {s.label}
+                        </button>
+                      ))}
                    </div>
                    <div className="flex gap-2">
                      <button onClick={() => setFilterEspecie('all')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${filterEspecie === 'all' ? 'bg-[#CC5833]/10 text-[#CC5833] border border-[#CC5833]/20' : 'bg-white border border-black/10 opacity-60 hover:opacity-100'}`}>🐾 Todos</button>
@@ -553,12 +587,34 @@ const App: React.FC = () => {
                     
                     {/* Pílulas de Status */}
                     <div className="absolute top-5 left-5 z-10 flex flex-col gap-1.5 items-start">
-                      {pet.status === 'lost' && <span className="px-3 py-1 bg-[#EF4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Perdido</span>}
-                      {pet.status === 'found' && <span className="px-3 py-1 bg-[#F59E0B] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Avistado</span>}
-                      {pet.status === 'adopt' && <span className="px-3 py-1 bg-[#CC5833] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">Adoção</span>}
+                      {pet.status === 'reunited' && (
+                        <span className="px-3 py-1 bg-[#10B981] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl flex items-center gap-1 animate-pulse">
+                          🎉 Reencontrado (Final Feliz)
+                        </span>
+                      )}
+                      {pet.status === 'lost' && (
+                        <span className="px-3 py-1 bg-[#EF4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
+                          Pet Perdido
+                        </span>
+                      )}
+                      {(pet.status === 'spotted' || pet.status === 'found') && (
+                        <span className="px-3 py-1 bg-[#F59E0B] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
+                          Pet Avistado
+                        </span>
+                      )}
+                      {pet.status === 'rescued' && (
+                        <span className="px-3 py-1 bg-[#0EA5E9] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
+                          Pet Resgatado (Com Herói)
+                        </span>
+                      )}
+                      {pet.status === 'adopt' && (
+                        <span className="px-3 py-1 bg-[#CC5833] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
+                          Para Adoção
+                        </span>
+                      )}
                       
                       {/* Selo Mágico: Sinal de Luz (Match Detectado) */}
-                      {pet.status === 'found' && (
+                      {(pet.status === 'spotted' || pet.status === 'rescued' || pet.status === 'found') && (
                         <motion.div 
                           animate={{ opacity: [0.5, 1, 0.5] }}
                           transition={{ duration: 2, repeat: Infinity }}
@@ -650,8 +706,10 @@ const App: React.FC = () => {
               <div className="md:w-1/2 h-[600px] relative">
                 <img src={activeDetailImg || selectedPet.img} alt={selectedPet.name} className="w-full h-full object-cover transition-all duration-300" />
                 <div className="absolute top-6 left-6 flex flex-col gap-2">
+                    {selectedPet.status === 'reunited' && <span className="px-4 py-2 bg-[#10B981] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">🎉 PET REENCONTRADO (FINAL FELIZ)</span>}
                     {selectedPet.status === 'lost' && <span className="px-4 py-2 bg-red-500 text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET PERDIDO</span>}
-                    {selectedPet.status === 'found' && <span className="px-4 py-2 bg-[#F59E0B] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET AVISTADO</span>}
+                    {(selectedPet.status === 'spotted' || selectedPet.status === 'found') && <span className="px-4 py-2 bg-[#F59E0B] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET AVISTADO NA RUA</span>}
+                    {selectedPet.status === 'rescued' && <span className="px-4 py-2 bg-[#0EA5E9] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET RESGATADO (COM HERÓI)</span>}
                     {selectedPet.status === 'adopt' && <span className="px-4 py-2 bg-[#CC5833] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PARA ADOÇÃO</span>}
                     {selectedPet.tagImg && <span className="px-4 py-2 bg-white/95 text-[#2E4036] text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg border border-[#06D6A0]">🏷️ FOTO DA PLAQUINHA ANEXADA</span>}
                 </div>
@@ -710,6 +768,12 @@ const App: React.FC = () => {
 
                 {/* Call to Action */}
                 <div>
+                  {selectedPet.status === 'reunited' && (
+                    <div className="p-5 rounded-[2rem] bg-[#10B981]/15 border border-[#10B981]/30 text-center">
+                      <p className="text-base font-black text-[#10B981]">🎉 Pet Reencontrado com Sucesso!</p>
+                      <p className="text-xs text-[#2E4036]/70 font-medium mt-1">Este pet já foi devolvido ao seu tutor amado.</p>
+                    </div>
+                  )}
                   {selectedPet.status === 'lost' && (
                     <button 
                       onClick={() => setShowReunionMap(true)}
@@ -718,17 +782,16 @@ const App: React.FC = () => {
                       🟢 Eu vi este pet!
                     </button>
                   )}
-                  {selectedPet.status === 'found' && (
+                  {(selectedPet.status === 'spotted' || selectedPet.status === 'rescued' || selectedPet.status === 'found') && (
                     <button 
                       onClick={() => {
-                        // Simular que o pet do tutor é o primeiro da lista
                         const meuPet = pets.find(p => p.status === 'lost') || pets[0];
                         setMatchInfo({ tutor: meuPet, encontrado: selectedPet });
                         setShowSinalDeLuz(true);
                       }}
                       className="w-full py-5 rounded-[2rem] bg-[#06D6A0] text-[#2E4036] font-black text-lg shadow-xl shadow-[#06D6A0]/20 hover:scale-[1.02] transition-transform"
                     >
-                      Esse pet é meu!
+                      {selectedPet.status === 'rescued' ? '🤝 Falar com o Herói (Pet Resgatado)' : '⚡ Esse pet é meu!'}
                     </button>
                   )}
                   {selectedPet.status === 'adopt' && (

@@ -671,10 +671,14 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
           orderedFotos.push(fotoPlaquinha);
         }
 
+        const isResgatado = rest.abrigoTipo === 'comigo' || rest.abrigoTipo === 'ong';
+        const defaultName = isResgatado ? 'Pet Resgatado' : 'Pet Avistado';
+        const petType = isResgatado ? 'rescued' : 'spotted';
+
         const res = await PetService.create({ 
           owner_id: userId || '00000000-0000-0000-0000-000000000000', 
-          type: 'found', 
-          name: rest.nome || 'Pet Encontrado', 
+          type: petType as any, 
+          name: rest.nome || defaultName, 
           breed: rest.raca, 
           species: rest.especie as any, 
           description: rest.comportamento,
