@@ -489,8 +489,8 @@ const App: React.FC = () => {
         {view === 'home' && (
           <header className="text-center max-w-4xl mx-auto animate-in fade-in slide-in-from-top-4 duration-1000">
             <h1 className="text-6xl md:text-[7rem] font-bold tracking-tighter leading-[0.85] mb-12">
-              Onde a espera <br />
-              <span className="italic font-serif font-light text-[#CC5833]">Encontra o abraço.</span>
+              Conectando histórias <br />
+              <span className="italic font-serif font-light text-[#CC5833]">até o reencontro.</span>
             </h1>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl mx-auto px-4 mt-8">
               <button 
