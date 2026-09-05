@@ -106,6 +106,7 @@ const App: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [view, setView] = useState('home'); 
   const [selectedPet, setSelectedPet] = useState<any>(null);
+  const [activeDetailImg, setActiveDetailImg] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showLostModal, setShowLostModal] = useState(false);
   const [showFoundModal, setShowFoundModal] = useState(false);
@@ -156,14 +157,14 @@ const App: React.FC = () => {
           location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
           time: 'Recente', 
           img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
+          images: p.images || [],
+          tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
           desc: p.description,
           especie: p.species,
           porte: 'Médio' 
         }));
         setPets(mapped);
       } else {
-        // Se não houver nada no Supabase, podemos manter os mocks para não ficar vazio na primeira vez
-        // ou deixar vazio. O usuário pediu para carregar do Supabase.
         setPets([]); 
       }
     } catch (err) {
@@ -567,6 +568,12 @@ const App: React.FC = () => {
                         </motion.div>
                       )}
 
+                      {pet.tagImg && (
+                        <span className="px-3 py-1 bg-white/95 backdrop-blur text-[#2E4036] text-[9px] font-black tracking-widest uppercase rounded-lg shadow-md border border-[#06D6A0] flex items-center gap-1">
+                          🏷️ Plaquinha
+                        </span>
+                      )}
+
                       <span className="px-2 py-1 bg-white/95 backdrop-blur text-[#2E4036]/60 text-[8px] font-black uppercase tracking-tighter rounded-md shadow-sm border border-black/5">Há {pet.time}</span>
                     </div>
 
@@ -641,13 +648,39 @@ const App: React.FC = () => {
             <div className="bg-white rounded-[3rem] overflow-hidden shadow-2xl flex flex-col md:flex-row">
               {/* Imagem Cover */}
               <div className="md:w-1/2 h-[600px] relative">
-                <img src={selectedPet.img} alt={selectedPet.name} className="w-full h-full object-cover" />
-                <div className="absolute top-6 left-6 flex gap-2">
+                <img src={activeDetailImg || selectedPet.img} alt={selectedPet.name} className="w-full h-full object-cover transition-all duration-300" />
+                <div className="absolute top-6 left-6 flex flex-col gap-2">
                     {selectedPet.status === 'lost' && <span className="px-4 py-2 bg-red-500 text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET PERDIDO</span>}
                     {selectedPet.status === 'found' && <span className="px-4 py-2 bg-[#F59E0B] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET AVISTADO</span>}
                     {selectedPet.status === 'adopt' && <span className="px-4 py-2 bg-[#CC5833] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PARA ADOÇÃO</span>}
+                    {selectedPet.tagImg && <span className="px-4 py-2 bg-white/95 text-[#2E4036] text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg border border-[#06D6A0]">🏷️ FOTO DA PLAQUINHA ANEXADA</span>}
                 </div>
-                <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-black/80 to-transparent p-10 pt-20">
+
+                {/* Galeria de Fotos (Pet + Plaquinha) */}
+                {selectedPet.images && selectedPet.images.length > 1 && (
+                  <div className="absolute bottom-6 right-6 z-20 flex gap-2 bg-black/60 backdrop-blur-md p-2 rounded-2xl border border-white/20">
+                    {selectedPet.images.map((imgUrl: string, idx: number) => {
+                      const isTag = idx === selectedPet.images.length - 1 && selectedPet.images.length > 1;
+                      const isCurrent = (activeDetailImg || selectedPet.img) === imgUrl;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setActiveDetailImg(imgUrl)}
+                          className={`relative w-14 h-14 rounded-xl overflow-hidden border-2 transition-all ${isCurrent ? 'border-[#06D6A0] scale-105 shadow-lg' : 'border-white/40 opacity-70 hover:opacity-100'}`}
+                          title={isTag ? "Ver foto da plaquinha" : `Ver foto do pet ${idx+1}`}
+                        >
+                          <img src={imgUrl} className="w-full h-full object-cover" alt={`Foto ${idx+1}`} />
+                          <span className={`absolute bottom-0 inset-x-0 text-[7px] font-black text-center uppercase py-0.5 ${isTag ? 'bg-[#06D6A0] text-[#2E4036]' : 'bg-black/70 text-white'}`}>
+                            {isTag ? 'Plaquinha' : `Foto ${idx+1}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-black/80 to-transparent p-10 pt-20 pointer-events-none">
                   <h2 className="text-6xl font-black text-white tracking-tighter mb-2">{selectedPet.name}</h2>
                   <p className="text-white/80 text-xl flex items-center gap-2"><MapPin size={20}/> {selectedPet.loc}</p>
                 </div>

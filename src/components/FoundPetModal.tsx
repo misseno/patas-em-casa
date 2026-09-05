@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
-  PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Tag
+  PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Tag,
+  Plus, Minus, ChevronDown, ChevronUp, Sparkles
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
 import { BreedSelector } from './BreedSelector';
@@ -85,6 +86,8 @@ const Field = React.memo(({ label, error, children }: { label: string; error?: s
 function Step1Base({ data, setData, onNext }: any) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isAiScanning, setIsAiScanning] = useState(false);
+  const [isPhotoCollapsed, setIsPhotoCollapsed] = useState(false);
+  const [showAiBanner, setShowAiBanner] = useState(false);
   const [showSourceMenu, setShowSourceMenu] = useState(false);
   const [showTagSourceMenu, setShowTagSourceMenu] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -125,6 +128,8 @@ function Step1Base({ data, setData, onNext }: any) {
           racaNaoSei: false 
         }));
         setIsAiScanning(false);
+        setShowAiBanner(true);
+        setIsPhotoCollapsed(true);
       }, 1500);
     }
   };
@@ -156,15 +161,76 @@ function Step1Base({ data, setData, onNext }: any) {
 
   return (
     <div className="space-y-6">
-      {/* 1. FOTOS NO TOPO */}
+      {/* 1. FOTOS NO TOPO COM BOTÃO DE COLAPSE (+ / -) */}
       <div>
-        <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Tire uma foto (a IA fará o resto!)</label>
-        <div className="grid grid-cols-3 gap-3">
-          {data.fotos.map((file: any, idx: number) => (
-            <div key={idx} className="relative aspect-square rounded-2xl overflow-hidden"><img src={URL.createObjectURL(file)} className="w-full h-full object-cover" /><button onClick={() => setData((d: any) => ({ ...d, fotos: d.fotos.filter((_: any, i: any) => i !== idx) }))} className="absolute top-1 right-1 bg-black/50 text-white rounded-full p-1"><X size={10} /></button></div>
-          ))}
-          {data.fotos.length < 6 && (
-            <button 
+        <div className="flex items-center justify-between mb-2">
+          <label className="text-xs font-bold uppercase tracking-widest opacity-50 flex items-center gap-1.5">
+            <Camera size={14} className="text-[#06D6A0]" /> Fotos do Pet
+          </label>
+          
+          {data.fotos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsPhotoCollapsed(!isPhotoCollapsed)}
+              className="flex items-center gap-1 text-[11px] font-bold uppercase px-3 py-1 rounded-xl bg-[#06D6A0]/15 text-[#2E4036] hover:bg-[#06D6A0]/30 transition-all cursor-pointer"
+              title={isPhotoCollapsed ? "Expandir fotos" : "Recolher fotos para economizar espaço"}
+            >
+              {isPhotoCollapsed ? (
+                <>
+                  <Plus size={14} className="text-[#06D6A0]" />
+                  <span>Expandir Fotos ({data.fotos.length})</span>
+                </>
+              ) : (
+                <>
+                  <Minus size={14} className="text-[#CC5833]" />
+                  <span>Recolher Fotos</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Notificação Visual de Auto-Preenchimento por IA */}
+        <AnimatePresence>
+          {showAiBanner && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-3 p-3 rounded-2xl bg-gradient-to-r from-[#06D6A0]/20 to-[#2E4036]/10 border border-[#06D6A0]/30 flex items-center justify-between shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} className="text-[#06D6A0] animate-bounce" />
+                <p className="text-xs font-bold text-[#2E4036]">
+                  IA analisou a foto e preencheu Espécie, Raça e Cores!
+                </p>
+              </div>
+              <button onClick={() => setShowAiBanner(false)} className="text-xs opacity-40 hover:opacity-100 p-1">
+                <X size={12} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {isPhotoCollapsed && data.fotos.length > 0 ? (
+          /* Versão Compacta (Recolhida) */
+          <div className="flex items-center justify-between p-3 rounded-2xl bg-[#F2F0E9] border border-black/5">
+            <div className="flex items-center gap-3">
+              <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#06D6A0] shadow-sm">
+                <img src={URL.createObjectURL(data.fotos[0])} alt="Pet" className="w-full h-full object-cover" />
+                <span className="absolute bottom-0 right-0 bg-[#06D6A0] text-[#2E4036] text-[9px] font-black px-1 rounded-tl">
+                  {data.fotos.length}
+                </span>
+              </div>
+              <div>
+                <p className="text-xs font-black text-[#2E4036]">
+                  {data.fotos.length} {data.fotos.length === 1 ? 'foto anexada' : 'fotos anexadas'}
+                </p>
+                <p className="text-[10px] opacity-60 font-medium">Clique em [+] acima para ver ou alterar fotos</p>
+              </div>
+            </div>
+            <button
+              type="button"
               onClick={() => {
                 const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
                 if (isMobile) {
@@ -172,24 +238,55 @@ function Step1Base({ data, setData, onNext }: any) {
                 } else {
                   galleryInputRef.current?.click();
                 }
-              }} 
-              className="aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 relative overflow-hidden" 
-              style={{ borderColor: `${THEME.primary}40`, backgroundColor: data.fotos.length === 0 ? `${THEME.primary}10` : 'transparent' }}
+              }}
+              className="p-2.5 rounded-xl bg-white text-[#2E4036] shadow-sm border border-black/5 hover:bg-[#06D6A0]/20 transition-colors"
+              title="Adicionar mais fotos"
             >
-              {isAiScanning ? (
-                <div className="absolute inset-0 bg-[#06D6A0]/10 flex flex-col items-center justify-center animate-pulse">
-                   <div className="w-full h-0.5 bg-[#06D6A0] absolute top-0 animate-[scan_1.5s_infinite]" />
-                   <span className="text-[8px] font-black uppercase text-[#2E4036] mt-2">IA Scanning...</span>
-                </div>
-              ) : (
-                <>
-                  <Camera size={22} color={data.fotos.length === 0 ? THEME.primary : 'currentColor'} />
-                  <span className="text-[10px] font-bold uppercase tracking-widest opacity-40">Adicionar</span>
-                </>
-              )}
+              <Plus size={16} />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          /* Versão Expandida (Grade Completa) */
+          <div className="grid grid-cols-3 gap-3">
+            {data.fotos.map((file: any, idx: number) => (
+              <div key={idx} className="relative aspect-square rounded-2xl overflow-hidden border border-black/5 shadow-sm">
+                <img src={URL.createObjectURL(file)} className="w-full h-full object-cover" />
+                <button 
+                  onClick={() => setData((d: any) => ({ ...d, fotos: d.fotos.filter((_: any, i: any) => i !== idx) }))} 
+                  className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1 hover:bg-red-500 transition-colors"
+                >
+                  <X size={10} />
+                </button>
+              </div>
+            ))}
+            {data.fotos.length < 6 && (
+              <button 
+                onClick={() => {
+                  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+                  if (isMobile) {
+                    setShowSourceMenu(true);
+                  } else {
+                    galleryInputRef.current?.click();
+                  }
+                }} 
+                className="aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 relative overflow-hidden transition-all hover:border-[#06D6A0]" 
+                style={{ borderColor: `${THEME.primary}40`, backgroundColor: data.fotos.length === 0 ? `${THEME.primary}10` : 'transparent' }}
+              >
+                {isAiScanning ? (
+                  <div className="absolute inset-0 bg-[#06D6A0]/10 flex flex-col items-center justify-center animate-pulse">
+                     <div className="w-full h-0.5 bg-[#06D6A0] absolute top-0 animate-[scan_1.5s_infinite]" />
+                     <span className="text-[8px] font-black uppercase text-[#2E4036] mt-2">IA Scanning...</span>
+                  </div>
+                ) : (
+                  <>
+                    <Camera size={22} color={data.fotos.length === 0 ? THEME.primary : 'currentColor'} />
+                    <span className="text-[10px] font-bold uppercase tracking-widest opacity-40">Adicionar</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
         {errors.fotos && <p className="text-xs text-[#CC5833] mt-1 flex items-center gap-1"><AlertCircle size={12} />{errors.fotos}</p>}
 
         {/* Action Sheet de Fotos do Pet */}
@@ -560,7 +657,20 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
     if (step === 1) { // Agora Step 1 é o último antes do submit (0 e 1 são forms, 2 é sucesso)
       setIsSubmitting(true);
       try {
-        const { fotos, ...rest } = data;
+        const { fotos, fotoPlaquinha, ...rest } = data;
+        
+        // Garantir que a foto principal do ANIMAL esteja na posição 0 para a IA processar a face/corpo do pet (e NÃO a plaquinha)
+        const petFotosOnly = (fotos || []).filter((f: File) => f !== fotoPlaquinha);
+        const orderedFotos: File[] = [];
+        if (petFotosOnly.length > 0) {
+          orderedFotos.push(...petFotosOnly);
+        } else if (fotos.length > 0) {
+          orderedFotos.push(...fotos);
+        }
+        if (fotoPlaquinha && !orderedFotos.includes(fotoPlaquinha)) {
+          orderedFotos.push(fotoPlaquinha);
+        }
+
         const res = await PetService.create({ 
           owner_id: userId || '00000000-0000-0000-0000-000000000000', 
           type: 'found', 
@@ -574,7 +684,7 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
             address: rest.enderecoManual 
           }, 
           status: 'active' 
-        }, fotos);
+        }, orderedFotos);
         
         // BUSCA DE MATCHES REAIS NA IA!
         if (res.embedding) {
