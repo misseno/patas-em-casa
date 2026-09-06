@@ -21,6 +21,24 @@ const getMockPets = (): Pet[] => {
   return pets ? JSON.parse(pets) : [];
 };
 
+// IDs publicados neste dispositivo — base do "Meus Alertas" (sem login).
+export const getMyPetIds = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem('patas_my_pets') || '[]');
+  } catch {
+    return [];
+  }
+};
+
+const saveMyPetId = (id: string) => {
+  try {
+    const ids = getMyPetIds();
+    if (id && !ids.includes(id)) {
+      localStorage.setItem('patas_my_pets', JSON.stringify([id, ...ids].slice(0, 50)));
+    }
+  } catch { /* noop */ }
+};
+
 const saveMockPets = (pets: Pet[]) => {
   localStorage.setItem('patas_em_casa_mock_pets', JSON.stringify(pets));
 };
@@ -88,15 +106,24 @@ export const PetService = {
     // 1. Upload das Imagens Primeiro
     const imageUrls = await this.uploadImages(files);
 
-    // 2. Extração de Features (IA Gratuita no Celular)
-    let imageEmbedding = null;
+    // 2. Extração de Features (IA Gratuita no Celular) — CLIP gera 512 dims, normalizado L2.
+    let fullEmbedding: number[] | null = null;
     if (files.length > 0) {
       console.log("Iniciando processamento de IA para a imagem principal...");
-      imageEmbedding = await aiService.generateImageEmbedding(files[0]);
-      if (imageEmbedding) {
-        console.log("DNA visual do pet gerado com sucesso! Tamanho do vetor:", imageEmbedding.length);
+      const raw = await aiService.generateImageEmbedding(files[0]);
+      if (raw) {
+        const norm = Math.hypot(...raw) || 1;
+        fullEmbedding = raw.map((x) => x / norm);
+        console.log("DNA visual do pet gerado com sucesso! Tamanho do vetor:", fullEmbedding.length);
       }
     }
+    // Variante 384 (para bancos criados pelo supabase_setup.sql antigo), renormalizada.
+    const emb384 = (() => {
+      if (!fullEmbedding || fullEmbedding.length === 384) return fullEmbedding;
+      const v = fullEmbedding.slice(0, 384);
+      const n = Math.hypot(...v) || 1;
+      return v.map((x) => x / n);
+    })();
 
     if (IS_MOCK_MODE) {
       console.log('Modo Mock Ativo: Gravando novo pet localmente...');
@@ -110,30 +137,47 @@ export const PetService = {
       };
       
       // Simulando a gravação com o embedding
-      (newPet as any).embedding = imageEmbedding;
+      (newPet as any).embedding = fullEmbedding;
       
       mockPets.unshift(newPet);
       saveMockPets(mockPets);
-      return { success: true, data: [newPet], embedding: imageEmbedding };
+      saveMyPetId(newPet.id);
+      return { success: true, data: [newPet], embedding: fullEmbedding };
     }
 
-    // 3. Salvar no Banco Real (agora incluindo a coluna "embedding")
-    const { data, error } = await supabase
-      .from('pets')
-      .insert([{
-        ...petData,
-        images: imageUrls,
-        embedding: imageEmbedding
-      }])
-      .select();
-
-    if (error) throw error;
-    return { success: true, data, embedding: imageEmbedding };
+    // 3. Salvar no Banco Real. O setup antigo usa VECTOR(384) e a produção usa
+    // VECTOR(512): tenta 512 → 384 → sem vetor. Publicação nunca é barrada pelo vetor.
+    const baseRow: any = { ...petData, images: imageUrls };
+    const candidates: Array<number[] | null> = [fullEmbedding, emb384, null];
+    let lastError: any = null;
+    for (const emb of candidates) {
+      const { data, error } = await supabase
+        .from('pets')
+        .insert([{ ...baseRow, embedding: emb }])
+        .select();
+      if (!error) {
+        const newId = (data as any)?.[0]?.id;
+        if (newId) saveMyPetId(newId);
+        return { success: true, data, embedding: fullEmbedding };
+      }
+      if (!/dimension/i.test(error.message || '')) throw error;
+      lastError = error;
+      console.warn('[PetService] retry insert sem vetor 512:', error.message);
+    }
+    // Última tentativa já foi com null; se falhou por dimensão, algo mudou no schema.
+    throw lastError;
   },
 
   // BUSCA POR SIMILARIDADE (IA) USANDO SUPABASE PGVECTOR OU SIMULADOR MOCK
-  async findMatches(embedding: number[], lat: number, lng: number, matchThreshold = 0.85) {
+  // Regra de negócio: match SÓ cruza lados opostos — herói (found/spotted/rescued)
+  // x tutor (lost). Adoção nunca participa de match.
+  async findMatches(embedding: number[], lat: number, lng: number, matchThreshold = 0.85, onlySide?: 'lost' | 'found') {
     console.log('Buscando matches usando vetor de características...');
+    const isWanted = (t: string) => {
+      if (!onlySide) return t !== 'adopt';
+      if (onlySide === 'lost') return t === 'lost';
+      return t === 'found' || t === 'spotted' || t === 'rescued';
+    };
     
     if (IS_MOCK_MODE) {
       console.log('Modo Mock Ativo: Calculando similaridade localmente...');
@@ -165,16 +209,16 @@ export const PetService = {
             distancia_km
           };
         })
-        .filter(p => p.similarity > matchThreshold && p.distancia_km <= 15)
+        .filter(p => isWanted(p.type) && p.similarity > matchThreshold && p.distancia_km <= 15)
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, 5);
 
       return matches;
     }
     
-    // Chama a função matemática no Supabase
-    const { data: matches, error } = await supabase.rpc('match_pets', {
-      query_embedding: embedding,
+    // Chama a função matemática no Supabase (tenta 512, cai para 384 se o schema for antigo).
+    const tryRpc = (vec: number[]) => supabase.rpc('match_pets', {
+      query_embedding: vec,
       match_threshold: matchThreshold,
       match_count: 5,
       raio_km: 15,
@@ -182,11 +226,18 @@ export const PetService = {
       lng_atual: lng
     });
 
+    let { data: matches, error } = await tryRpc(embedding);
+    if (error && /dimension/i.test(error.message || '') && embedding.length !== 384) {
+      const v = embedding.slice(0, 384);
+      const n = Math.hypot(...v) || 1;
+      ({ data: matches, error } = await tryRpc(v.map((x) => x / n)));
+    }
+
     if (error) {
       console.error("Erro ao buscar matches:", error);
       throw error;
     }
 
-    return matches || [];
+    return (matches || []).filter((m: any) => isWanted(m.type));
   }
 };

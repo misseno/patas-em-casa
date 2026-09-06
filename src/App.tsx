@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './index.css';
 import { LostPetModal } from './components/LostPetModal';
 import { FoundPetModal } from './components/FoundPetModal';
 import { AdoptPetModal } from './components/AdoptPetModal';
 import { AuthModal } from './components/AuthModal';
 import { HeroesCarousel } from './components/HeroesCarousel';
-import { GateModal } from './components/GateModal';
 import { ReunionMap } from './components/ReunionMap';
+import { MapHeroCarousel } from './components/MapHeroCarousel';
+import { PhotoFirstGate, type PhotoGateFlow } from './components/PhotoFirstGate';
+import { prefillFromPhoto, type AiPrefill } from './lib/petAiPrefill';
 import { SinalDeLuzOverlay } from './components/SinalDeLuzOverlay';
-import { MapContainer, TileLayer } from 'react-leaflet';
 import { NotificationToast, type Notification } from './components/NotificationToast';
-import { PetService } from './lib/PetService';
+import { PetService, getMyPetIds } from './lib/PetService';
 import { AuthService } from './lib/AuthService';
 import { supabase } from './lib/supabase';
 import { 
@@ -33,6 +34,7 @@ import {
   LayoutGrid,
   Zap,
   Sparkles,
+  ChevronRight,
   Map as MapIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -125,7 +127,6 @@ const App: React.FC = () => {
   const [showFoundModal, setShowFoundModal] = useState(false);
   const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [hasPassedGate, setHasPassedGate] = useState(false);
   const [filter, setFilter] = useState('all');
   const [filterEspecie, setFilterEspecie] = useState('all');
   const [profileTab, setProfileTab] = useState('alertas');
@@ -137,6 +138,34 @@ const App: React.FC = () => {
   const [pets, setPets] = useState<any[]>([]);
   const [showSinalDeLuz, setShowSinalDeLuz] = useState(false);
   const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any } | null>(null);
+  // Fluxo foto-primeiro
+  const [photoGateOpen, setPhotoGateOpen] = useState(false);
+  const [photoGateFlow, setPhotoGateFlow] = useState<PhotoGateFlow>('found');
+  const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState(false);
+  const [prefillPhotos, setPrefillPhotos] = useState<File[]>([]);
+  const [prefillAi, setPrefillAi] = useState<AiPrefill | undefined>(undefined);
+  const [gateResult, setGateResult] = useState<{ photos: File[]; ai?: AiPrefill } | null>(null);
+  const [isPublishingQuick, setIsPublishingQuick] = useState(false);
+  // Matches dispensados pelo tutor ("Não é ele") — persistem no dispositivo.
+  const [dismissed, setDismissed] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('patas_dismissed') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const dismissMatch = (lostId: string | number, foundId: string | number) => {
+    const next = [...dismissed, `${lostId}:${foundId}`];
+    setDismissed(next);
+    try {
+      localStorage.setItem('patas_dismissed', JSON.stringify(next));
+    } catch { /* noop */ }
+  };
+  const kmBetween = (a: any, b: any) => {
+    const dLat = (a?.location?.lat || 0) - (b?.location?.lat || 0);
+    const dLng = (a?.location?.lng || 0) - (b?.location?.lng || 0);
+    return Math.sqrt(dLat * dLat + dLng * dLng) * 111;
+  };
 
   const isLoggedIn = !!currentUser;
 
@@ -157,56 +186,94 @@ const App: React.FC = () => {
   }, []);
 
   // Carregar dados reais do Supabase
+  const mapDbPet = (p: any) => {
+    let statusType = p.type;
+    if (p.status === 'resolved') {
+      statusType = 'reunited';
+    } else if (['found', 'spotted', 'rescued'].includes(p.type)) {
+      // Resgatado (com herói/ONG) x Avistado (solto na rua): shelter_details é a fonte;
+      // nome mantém compat com registros legados.
+      const abrigo = p.shelter_details;
+      statusType = (abrigo === 'comigo' || abrigo === 'ong' || p.name === 'Pet Resgatado')
+        ? 'rescued'
+        : 'spotted';
+    }
+
+    let displayName = p.name;
+    if (displayName === 'Pet Encontrado') {
+      displayName = statusType === 'rescued' ? 'Pet Resgatado' : 'Pet Avistado';
+    }
+
+    return {
+      id: p.id,
+      name: displayName,
+      breed: p.breed,
+      status: statusType,
+      loc: p.location?.address || 'Localização não informada',
+      location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
+      time: 'Recente',
+      img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
+      images: p.images || [],
+      tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
+      desc: p.description,
+      especie: p.species,
+      porte: 'Médio'
+    };
+  };
+
   const loadPets = async () => {
     try {
       const data = await PetService.getAll();
       if (data && data.length > 0) {
-        const mapped = data.map((p: any) => {
-          let statusType = p.type;
-          if (p.status === 'resolved') {
-            statusType = 'reunited';
-          } else if (p.type === 'found') {
-            statusType = p.name === 'Pet Resgatado' ? 'rescued' : 'spotted';
-          }
-
-          let displayName = p.name;
-          if (displayName === 'Pet Encontrado') {
-            displayName = statusType === 'rescued' ? 'Pet Resgatado' : 'Pet Avistado';
-          }
-
-          return {
-            id: p.id,
-            name: displayName,
-            breed: p.breed,
-            status: statusType,
-            loc: p.location?.address || 'Localização não informada',
-            location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
-            time: 'Recente', 
-            img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
-            images: p.images || [],
-            tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
-            desc: p.description,
-            especie: p.species,
-            porte: 'Médio' 
-          };
-        });
-        setPets(mapped);
+        setPets(data.map(mapDbPet));
       } else {
-        setPets([]); 
+        setPets([]);
       }
     } catch (err) {
       console.error('Erro ao carregar do Supabase:', err);
     }
   };
 
+  const petsRef = useRef<any[]>([]);
+  useEffect(() => { petsRef.current = pets; }, [pets]);
+
+  // Heurística sem perda: mesmo motor nos dois sentidos (texto + distância).
+  // O embedding visual (85%) continua no submit; aqui o realtime alerta na hora.
+  const isPotentialMatch = (lost: any, found: any) => {
+    if (!lost?.location || !found?.location) return false;
+    if (lost.especie && found.especie && lost.especie !== found.especie) return false;
+    const lb = (lost.breed || '').toLowerCase(), fb = (found.breed || '').toLowerCase();
+    const generic = (b: string) => !b || b.includes('srd') || b.includes('não sei') || b.includes('nao sei');
+    if (!generic(lb) && !generic(fb) && lb !== fb) return false;
+    const dLat = (lost.location.lat || 0) - (found.location.lat || 0);
+    const dLng = (lost.location.lng || 0) - (found.location.lng || 0);
+    const km = Math.sqrt(dLat * dLat + dLng * dLng) * 111;
+    return km <= 15;
+  };
+
   useEffect(() => {
     loadPets();
 
-    // Inscrição Real-time para atualizações dinâmicas
+    // Inscrição Real-time: recarrega + alerta o tutor na hora (motor nos dois sentidos).
     const channel = supabase
       .channel('pets-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pets' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pets' }, (payload: any) => {
         loadPets();
+        const fresh = payload?.new;
+        if (payload?.eventType === 'INSERT' && fresh && ['found', 'spotted', 'rescued'].includes(fresh.type)) {
+          const foundPet = mapDbPet(fresh);
+          const lostMatch = (petsRef.current || []).find((p) => p.status === 'lost' && isPotentialMatch(p, foundPet));
+          if (lostMatch) {
+            setMatchInfo({ tutor: lostMatch, encontrado: foundPet });
+            addNotification({
+              title: 'Possível correspondência! 🐾',
+              message: `Um pet parecido com ${lostMatch.name} foi avistado. Ver no mapa?`,
+              type: 'match',
+              duration: 9000,
+            });
+            setTimeout(() => setShowSinalDeLuz(true), 1200);
+          }
+        }
       })
       .subscribe();
 
@@ -227,7 +294,6 @@ const App: React.FC = () => {
           avatar_url: user.user_metadata.avatar_url,
           points: 150 
         });
-        setHasPassedGate(true);
       }
     });
 
@@ -258,7 +324,6 @@ const App: React.FC = () => {
     setCurrentUser(user);
     setShowAuth(false);
     setIsGuestMode(false);
-    setHasPassedGate(true);
     addNotification({ 
       title: `Olá, ${user.full_name.split(' ')[0]}!`, 
       message: 'Sua identidade foi validada com sucesso.', 
@@ -275,12 +340,120 @@ const App: React.FC = () => {
   const handleGuestEntry = () => {
     setIsGuestMode(true);
     setShowAuth(false);
-    setHasPassedGate(true);
     addNotification({ 
       title: 'Modo Convidado', 
       message: 'Você está explorando como visitante.', 
       type: 'info' 
     });
+  };
+
+  // --- FLUXO FOTO-PRIMEIRO ---
+  const openPhotoGate = (flow: PhotoGateFlow) => {
+    setPrefillPhotos([]);
+    setPrefillAi(undefined);
+    setGateResult(null);
+    setIsPublishingQuick(false);
+    setPhotoGateFlow(flow);
+    setIsAnalyzingPhoto(false);
+    setPhotoGateOpen(true);
+  };
+
+  const handleGateFiles = async (files: File[]) => {
+    setIsAnalyzingPhoto(true);
+    try {
+      const ai = await prefillFromPhoto(files);
+      setPrefillPhotos(files);
+      setPrefillAi(ai);
+      setGateResult({ photos: files, ai });
+    } catch {
+      setPrefillPhotos(files);
+      setGateResult({ photos: files });
+    } finally {
+      setIsAnalyzingPhoto(false);
+      // Mantém o gate aberto na tela de resultado (Publicar rápido x Completar detalhes)
+    }
+  };
+
+  const handleCompleteDetails = () => {
+    setPhotoGateOpen(false);
+    if (photoGateFlow === 'found') setShowFoundModal(true);
+    else if (photoGateFlow === 'lost') setShowLostModal(true);
+    else setShowAdoptModal(true);
+  };
+
+  const handleQuickPublish = async () => {
+    if (!gateResult?.photos?.length) return;
+    setIsPublishingQuick(true);
+    try {
+      let lat = 0, lng = 0, address = '';
+      try {
+        const pos: GeolocationPosition = await new Promise((res, rej) =>
+          navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 8000 })
+        );
+        lat = pos.coords.latitude; lng = pos.coords.longitude;
+        address = await handleGpsAddr(lat, lng);
+      } catch { /* publica mesmo sem GPS */ }
+      const ai = gateResult.ai;
+      // O banco só aceita type lost/found/adopt: avistado vai como 'found'
+      // (a vitrine deriva spotted/rescued do nome/shelter_details).
+      const type = photoGateFlow === 'lost' ? 'lost' : photoGateFlow === 'adopt' ? 'adopt' : 'found';
+      const name = photoGateFlow === 'lost' ? 'Pet Perdido' : photoGateFlow === 'adopt' ? 'Pet para adoção' : 'Pet Avistado';
+      const res: any = await PetService.create({
+        owner_id: currentUser?.id || '00000000-0000-0000-0000-000000000000',
+        type: type as any,
+        name,
+        breed: ai?.raca || '',
+        species: (ai?.especie || 'outro') as any,
+        description: ai?.cores?.length ? `Cores identificadas: ${ai.cores.join(', ')}` : 'Publicação rápida via foto.',
+        location: { lat, lng, address },
+        status: 'active',
+      }, gateResult.photos);
+      await loadPets();
+      const created = mapDbPet(res?.data?.[0] ?? { id: `tmp-${Date.now()}`, type, name, breed: ai?.raca || '', species: ai?.especie || 'outro', description: '', images: [], location: { lat, lng, address }, status: 'active' });
+
+      // Match em background: IA (vetor) com fallback heurístico — publica primeiro, avisa depois.
+      if (type !== 'adopt') {
+        const isLostPub = type === 'lost';
+        const wanted = isLostPub ? ['spotted', 'rescued', 'found'] : ['lost'];
+        let matchList: any[] = [];
+        try {
+          if (res?.embedding) {
+            matchList = (await PetService.findMatches(res.embedding, lat, lng, 0.85, isLostPub ? 'found' : 'lost')).map(mapDbPet);
+          }
+        } catch { /* cai no heurístico */ }
+        if (matchList.length === 0) {
+          matchList = petsRef.current
+            .filter((p) => wanted.includes(p.status) && p.id !== created.id)
+            .filter((p) => (isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created)))
+            .slice(0, 3);
+        }
+        if (matchList.length > 0) {
+          const other = matchList[0];
+          setMatchInfo(isLostPub ? { tutor: created, encontrado: other } : { tutor: other, encontrado: created });
+          addNotification({
+            title: isLostPub ? 'Possível correspondência! 🐾' : 'Possível tutor encontrado! 🐾',
+            message: isLostPub
+              ? `Um pet parecido com ${created.name} foi avistado. Ver?`
+              : `${other.name} está sendo procurado. Ver?`,
+            type: 'match',
+            duration: 9000,
+          });
+          setTimeout(() => setShowSinalDeLuz(true), 1200);
+        } else {
+          addNotification({ title: 'Publicado!', message: 'Avistamento registrado. Você pode completar os detalhes quando quiser.', type: 'success' });
+        }
+      } else {
+        addNotification({ title: 'Publicado!', message: 'Perfil de adoção criado com sucesso.', type: 'success' });
+      }
+      setPhotoGateOpen(false);
+      setGateResult(null);
+      setPrefillPhotos([]);
+    } catch (err: any) {
+      console.error('[quick-publish]', err);
+      addNotification({ title: 'Erro', message: `Não foi possível publicar (${err?.message || 'tente completar os detalhes'}).`, type: 'info' });
+    } finally {
+      setIsPublishingQuick(false);
+    }
   };
 
   return (
@@ -384,15 +557,10 @@ const App: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <GateModal 
-        isOpen={!hasPassedGate && !isLoggedIn && !showAuth} 
-        onClose={() => setHasPassedGate(true)} 
-        onLogin={() => setShowAuth(true)} 
-        onGuest={handleGuestEntry}
-      />
-      <LostPetModal isOpen={showLostModal} onClose={() => setShowLostModal(false)} onSuccess={handleActionSuccess} userId={currentUser?.id} />
-      <FoundPetModal isOpen={showFoundModal} onClose={() => setShowFoundModal(false)} onSuccess={handleActionSuccess} userId={currentUser?.id} />
-      <AdoptPetModal isOpen={showAdoptModal} onClose={() => setShowAdoptModal(false)} onSuccess={handleActionSuccess} userId={currentUser?.id} />
+      <LostPetModal isOpen={showLostModal} onClose={() => { setShowLostModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} />
+      <FoundPetModal isOpen={showFoundModal} onClose={() => { setShowFoundModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} initialAi={prefillAi} />
+      <AdoptPetModal isOpen={showAdoptModal} onClose={() => { setShowAdoptModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} />
+      <PhotoFirstGate isOpen={photoGateOpen} flow={photoGateFlow} isAnalyzing={isAnalyzingPhoto} result={gateResult} isPublishing={isPublishingQuick} onClose={() => setPhotoGateOpen(false)} onFiles={handleGateFiles} onCompleteDetails={handleCompleteDetails} onQuickPublish={handleQuickPublish} />
 
       <AnimatePresence>
         {showReunionMap && selectedPet && (
@@ -410,6 +578,10 @@ const App: React.FC = () => {
             setTimeout(() => setShowReunionMap(true), 600);
           }
         }}
+        onReject={() => {
+          if (matchInfo) dismissMatch(matchInfo.tutor.id, matchInfo.encontrado.id);
+          setShowSinalDeLuz(false);
+        }}
         petTutor={matchInfo?.tutor || { name: 'Seu Pet', img: '' }}
         petEncontrado={matchInfo?.encontrado || { name: 'Pet Avistado', img: '', loc: '' }}
       />
@@ -423,12 +595,12 @@ const App: React.FC = () => {
           <span className="font-bold tracking-tighter text-lg hidden sm:block">Patas em Casa</span>
         </div>
         
-        <div className="flex items-center gap-8 text-sm font-bold opacity-60">
+        <div className="flex items-center gap-4 sm:gap-8 text-sm font-bold opacity-60">
           <button onClick={() => { setView('explore'); setIsMapView(false); setSelectedPet(null); }} className={`hover:opacity-100 transition-opacity flex items-center gap-2 ${view === 'explore' && !isMapView ? 'text-[#CC5833] opacity-100' : ''}`}>
-             <LayoutGrid size={16} /> Explorar
+             <LayoutGrid size={16} /> <span className="hidden min-[420px]:inline">Explorar</span>
           </button>
           <button onClick={() => { setView('explore'); setIsMapView(true); setSelectedPet(null); }} className={`hover:opacity-100 transition-opacity flex items-center gap-2 ${view === 'explore' && isMapView ? 'text-[#CC5833] opacity-100' : ''}`}>
-             <MapIcon size={16} /> Mapa
+             <MapIcon size={16} /> <span className="hidden min-[420px]:inline">Mapa</span>
           </button>
         </div>
 
@@ -488,41 +660,81 @@ const App: React.FC = () => {
         
         {view === 'home' && (
           <header className="text-center max-w-4xl mx-auto animate-in fade-in slide-in-from-top-4 duration-1000">
-            <h1 className="text-6xl md:text-[7rem] font-bold tracking-tighter leading-[0.85] mb-12">
+            <h1 className="text-5xl md:text-[7rem] font-bold tracking-tighter leading-[0.85] mb-6">
               Conectando histórias <br />
               <span className="italic font-serif font-light text-[#CC5833]">até o reencontro.</span>
             </h1>
+            <p className="text-sm md:text-base font-medium opacity-50 max-w-xl mx-auto mb-12 leading-relaxed">
+              Um simples gesto pode mudar tudo. O próximo avistamento pode ser o início de um grande reencontro.
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl mx-auto px-4 mt-8">
               <button 
-                onClick={() => setShowLostModal(true)} 
-                className="group flex flex-col items-center justify-center gap-4 p-8 rounded-[3rem] bg-[#2E4036] text-white transition-all hover:scale-[1.02] active:scale-95 shadow-2xl"
+                onClick={() => openPhotoGate('lost')} 
+                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-[#2E4036] text-white transition-all hover:scale-[1.02] active:scale-95 shadow-2xl text-left sm:text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center group-hover:bg-[#CC5833] transition-colors">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-white/10 flex items-center justify-center group-hover:bg-[#CC5833] transition-colors">
                   <ArrowRight size={24} />
                 </div>
-                <span className="text-xl font-black tracking-tight">Perdi meu Pet</span>
+                <span className="flex-1">
+                  <span className="block text-lg sm:text-xl font-black tracking-tight">Perdi meu Pet</span>
+                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Avise a comunidade e comece a procurar seu companheiro.</span>
+                </span>
+                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
               </button>
 
               <button 
-                onClick={() => setShowFoundModal(true)} 
-                className="group flex flex-col items-center justify-center gap-4 p-8 rounded-[3rem] bg-white border-2 border-black/5 text-[#2E4036] transition-all hover:scale-[1.02] active:scale-95 shadow-xl"
+                onClick={() => openPhotoGate('found')} 
+                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-white border-2 border-black/5 text-[#2E4036] transition-all hover:scale-[1.02] active:scale-95 shadow-xl text-left sm:text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-[#F2F0E9] flex items-center justify-center group-hover:bg-[#06D6A0]/20 transition-colors">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-[#F2F0E9] flex items-center justify-center group-hover:bg-[#06D6A0]/20 transition-colors">
                   <Camera size={24} />
                 </div>
-                <span className="text-xl font-black tracking-tight">Encontrei um Pet</span>
+                <span className="flex-1">
+                  <span className="block text-lg sm:text-xl font-black tracking-tight">Encontrei um Pet</span>
+                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Fotografe. Nós fazemos o resto.</span>
+                </span>
+                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
               </button>
 
               <button 
-                onClick={() => setShowAdoptModal(true)} 
-                className="group flex flex-col items-center justify-center gap-4 p-8 rounded-[3rem] bg-white border-2 border-[#CC5833]/20 text-[#CC5833] transition-all hover:scale-[1.02] active:scale-95 shadow-xl"
+                onClick={() => openPhotoGate('adopt')} 
+                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-white border-2 border-[#CC5833]/20 text-[#CC5833] transition-all hover:scale-[1.02] active:scale-95 shadow-xl text-left sm:text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-[#CC5833]/10 flex items-center justify-center group-hover:bg-[#CC5833] group-hover:text-white transition-colors">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-[#CC5833]/10 flex items-center justify-center group-hover:bg-[#CC5833] group-hover:text-white transition-colors">
                   <Heart size={24} />
                 </div>
-                <span className="text-xl font-black tracking-tight">Quero Adotar</span>
+                <span className="flex-1">
+                  <span className="block text-lg sm:text-xl font-black tracking-tight">Quero Adotar</span>
+                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Encontre um novo amigo para a sua vida.</span>
+                </span>
+                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
               </button>
             </div>
+            {/* Acesso secundário permanente — sem modal bloqueante (doc: começar agora, conta depois) */}
+            {!isLoggedIn && (
+              <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 text-sm">
+                {!isGuestMode ? (
+                  <>
+                    <button
+                      onClick={() => setShowAuth(true)}
+                      className="px-6 py-3 rounded-full bg-white border border-black/10 font-bold shadow-sm hover:shadow-md transition-all"
+                    >
+                      Entrar / Criar conta
+                    </button>
+                    <button
+                      onClick={handleGuestEntry}
+                      className="px-6 py-3 rounded-full font-bold opacity-60 hover:opacity-100 transition-all"
+                    >
+                      Continuar como convidado
+                    </button>
+                  </>
+                ) : (
+                  <p className="opacity-60 font-medium">
+                    Você está como visitante. <button onClick={() => setShowAuth(true)} className="font-bold text-[#CC5833] hover:underline">Criar conta</button> para salvar histórico e receber alertas.
+                  </p>
+                )}
+              </div>
+            )}
           </header>
         )}
 
@@ -651,45 +863,12 @@ const App: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <div className="h-[600px] w-full bg-white rounded-[3rem] overflow-hidden border border-black/5 relative shadow-inner">
-                 <div className="absolute inset-0 z-0">
-                  <MapContainer 
-                    center={[-23.5505, -46.6333]} 
-                    zoom={13} 
-                    zoomControl={false}
-                    className="w-full h-full grayscale-[0.5] opacity-40"
-                    scrollWheelZoom={false}
-                    dragging={false}
-                  >
-                    <TileLayer url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png" />
-                  </MapContainer>
-                </div>
-                <div className="absolute inset-0 flex items-center justify-center flex-col text-center p-12">
-                    <div className="w-20 h-20 rounded-full bg-[#CC5833] flex items-center justify-center text-white mb-6 animate-pulse">
-                       <MapPin size={40} />
-                    </div>
-                    <h3 className="text-3xl font-black tracking-tighter mb-4">Mapa de Heróis Ativo</h3>
-                    <p className="max-w-md text-sm opacity-50 font-bold uppercase leading-relaxed mb-8">
-                       Clique em um pet para ver a rota mágica de reencontro com trilha da comunidade.
-                    </p>
-                    <div className="flex gap-4">
-                       {pets.slice(0, 3).map(p => (
-                          <button 
-                            key={p.id}
-                            onClick={() => { setSelectedPet(p); setShowReunionMap(true); }}
-                            className="group relative"
-                          >
-                             <div className="w-16 h-16 rounded-2xl border-4 border-white shadow-xl overflow-hidden group-hover:scale-110 transition-transform">
-                                <img src={p.img} className="w-full h-full object-cover" />
-                             </div>
-                             <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#2E4036] text-white text-[8px] font-black uppercase px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity">
-                                Ver {p.name}
-                             </div>
-                          </button>
-                       ))}
-                    </div>
-                 </div>
-              </div>
+              <MapHeroCarousel
+                pets={pets
+                  .filter(p => filter === 'all' || p.status === filter)
+                  .filter(p => filterEspecie === 'all' || p.especie === filterEspecie)}
+                onPick={(pet) => { setSelectedPet(pet); setShowReunionMap(true); }}
+              />
             )}
           </div>
         )}
@@ -703,7 +882,7 @@ const App: React.FC = () => {
             
             <div className="bg-white rounded-[3rem] overflow-hidden shadow-2xl flex flex-col md:flex-row">
               {/* Imagem Cover */}
-              <div className="md:w-1/2 h-[600px] relative">
+              <div className="md:w-1/2 h-[320px] md:h-[600px] relative">
                 <img src={activeDetailImg || selectedPet.img} alt={selectedPet.name} className="w-full h-full object-cover transition-all duration-300" />
                 <div className="absolute top-6 left-6 flex flex-col gap-2">
                     {selectedPet.status === 'reunited' && <span className="px-4 py-2 bg-[#10B981] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">🎉 PET REENCONTRADO (FINAL FELIZ)</span>}
@@ -860,24 +1039,99 @@ const App: React.FC = () => {
                 {/* Conteúdo das Abas */}
                 <div className="p-10 flex-1 bg-white">
                   
-                  {/* ALERTAS */}
+                  {/* ALERTAS — meus perdidos + possíveis reencontros do herói */}
                   {profileTab === 'alertas' && (
                     <div className="animate-in fade-in duration-500">
                       <h3 className="text-2xl font-black mb-6 text-[#2E4036]">Pets Cadastrados por Mim</h3>
-                      {/* Fake Item */}
-                      <div className="border border-black/5 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between shadow-sm gap-4">
-                        <div className="flex items-center gap-6 text-center md:text-left">
-                           <img src="https://images.unsplash.com/photo-1552053831-71594a27632d?w=200&h=200&fit=crop" className="w-20 h-20 rounded-2xl object-cover" alt="Tobias" />
-                           <div>
-                              <span className="px-3 py-1 bg-red-500 text-white rounded-full text-[9px] font-black uppercase tracking-widest mb-2 inline-block">Meu Pet Perdido</span>
-                              <h4 className="text-xl font-bold">Tobias</h4>
-                              <p className="text-xs opacity-50 font-bold uppercase mt-1">Sintra, Lisboa</p>
-                           </div>
-                        </div>
-                        <button className="px-6 py-4 rounded-full bg-[#06D6A0] text-[#2E4036] font-bold text-xs shadow-lg shadow-[#06D6A0]/20 hover:scale-105 transition-transform flex items-center gap-2">
-                           <CheckCircle2 size={16} /> Marcar como Reencontrado
-                        </button>
-                      </div>
+                      {(() => {
+                        const myLost = pets.filter((p) => p.status === 'lost' && getMyPetIds().includes(String(p.id)));
+                        if (myLost.length === 0) {
+                          return (
+                            <div className="text-center py-8">
+                              <div className="text-5xl mb-4">🐾</div>
+                              <p className="font-bold text-[#2E4036] mb-2">Nenhum pet perdido cadastrado aqui</p>
+                              <p className="text-xs opacity-50 mb-6">Cadastre e receba alertas automáticos de avistamentos.</p>
+                              <button onClick={() => openPhotoGate('lost')} className="px-6 py-3 rounded-full bg-[#CC5833] text-white font-bold text-xs shadow-lg">
+                                Cadastrar Perdi meu Pet
+                              </button>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="space-y-6">
+                            {myLost.map((mine) => {
+                              const candidates = pets.filter(
+                                (p) =>
+                                  ['spotted', 'rescued', 'found'].includes(p.status) &&
+                                  !dismissed.includes(`${mine.id}:${p.id}`) &&
+                                  isPotentialMatch(mine, p)
+                              );
+                              return (
+                                <div key={mine.id} className="border border-black/5 rounded-3xl p-6 shadow-sm gap-4">
+                                  <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+                                    <div className="flex items-center gap-6 text-center md:text-left">
+                                      <img src={mine.img} className="w-20 h-20 rounded-2xl object-cover" alt={mine.name} />
+                                      <div>
+                                        <span className="px-3 py-1 bg-red-500 text-white rounded-full text-[9px] font-black uppercase tracking-widest mb-2 inline-block">Meu Pet Perdido</span>
+                                        <h4 className="text-xl font-bold">{mine.name}</h4>
+                                        <p className="text-xs opacity-50 font-bold uppercase mt-1">{mine.loc}</p>
+                                      </div>
+                                    </div>
+                                    <button className="px-6 py-4 rounded-full bg-[#06D6A0] text-[#2E4036] font-bold text-xs shadow-lg shadow-[#06D6A0]/20 hover:scale-105 transition-transform flex items-center gap-2">
+                                      <CheckCircle2 size={16} /> Marcar como Reencontrado
+                                    </button>
+                                  </div>
+
+                                  {candidates.length > 0 ? (
+                                    <div className="mt-5 pt-5 border-t border-black/5">
+                                      <p className="text-[11px] font-black uppercase tracking-widest text-[#CC5833] mb-3">
+                                        ⚡ {candidates.length} {candidates.length === 1 ? 'possível reencontro' : 'possíveis reencontros'} — é ele?
+                                      </p>
+                                      <div className="space-y-3">
+                                        {candidates.map((c) => (
+                                          <div key={c.id} className="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#F2F0E9] p-3 rounded-2xl">
+                                            <div className="flex items-center gap-3 flex-1">
+                                              <img src={c.img} className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow" alt={c.name} />
+                                              <div>
+                                                <p className="text-sm font-black text-[#2E4036]">Foto do herói • {c.name}</p>
+                                                <p className="text-[11px] opacity-60 font-bold">{c.breed || 'Raça não identificada'} • {kmBetween(mine, c).toFixed(1)} km de você</p>
+                                                <p className="text-[11px] opacity-50">{c.loc}</p>
+                                              </div>
+                                            </div>
+                                            <div className="flex gap-2">
+                                              <button
+                                                onClick={() => dismissMatch(mine.id, c.id)}
+                                                className="px-4 py-2.5 rounded-full bg-white text-xs font-bold opacity-60 hover:opacity-100 border border-black/10 transition-all"
+                                              >
+                                                Não é ele
+                                              </button>
+                                              <button
+                                                onClick={() => {
+                                                  setSelectedPet(c);
+                                                  setMatchInfo({ tutor: mine, encontrado: c });
+                                                  setShowReunionMap(true);
+                                                  addNotification({ title: 'Rota gerada! 🗺️', message: `Traçando o caminho até ${c.name}. Boa sorte!`, type: 'success' });
+                                                }}
+                                                className="px-4 py-2.5 rounded-full bg-[#2E4036] text-white text-xs font-black shadow-lg hover:scale-105 transition-all"
+                                              >
+                                                É ele! Vamos lá →
+                                              </button>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <p className="mt-4 text-[11px] font-bold opacity-40 uppercase tracking-widest">
+                                      Radar de olho — nenhum avistamento compatível por enquanto.
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

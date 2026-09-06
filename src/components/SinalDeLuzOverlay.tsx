@@ -6,6 +6,7 @@ interface SinalDeLuzOverlayProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  onReject?: () => void;
   petTutor: {
     name: string;
     img: string;
@@ -21,6 +22,7 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
   isOpen, 
   onClose, 
   onConfirm,
+  onReject,
   petTutor,
   petEncontrado 
 }) => {
@@ -71,10 +73,10 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
               </button>
             </div>
 
-            {/* Lado Esquerdo: O Pet do Tutor */}
+            {/* Lado Esquerdo: Foto do Tutor */}
             <div className="md:w-1/2 relative p-12 md:p-20 flex flex-col items-center justify-center bg-[#F2F0E9]/30">
                <div className="mb-8 text-center">
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-30 mb-2 block">Seu Registro</span>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-[#2E4036] px-4 py-1.5 rounded-full mb-3">📷 Foto do tutor</span>
                   <h3 className="text-3xl font-black text-[#2E4036] tracking-tight">{petTutor.name}</h3>
                </div>
 
@@ -97,10 +99,10 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
               </motion.div>
             </div>
 
-            {/* Lado Direito: O Pet Encontrado */}
+            {/* Lado Direito: Foto do Herói */}
             <div className="md:w-1/2 relative p-12 md:p-20 flex flex-col items-center justify-center bg-white">
                <div className="mb-8 text-center">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#CC5833] mb-2 block">Avistado Agora</span>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-[#06D6A0] px-4 py-1.5 rounded-full mb-3">📷 Foto do herói</span>
                   <h3 className="text-3xl font-black text-[#2E4036] tracking-tight">Potencial Reencontro</h3>
                </div>
 
@@ -133,12 +135,18 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-col md:flex-row gap-4 w-full md:w-auto">
+              <div className="flex flex-col md:flex-row gap-4 w-full md:w-auto items-center">
                 <button 
                   onClick={onConfirm}
                   className="px-12 py-6 rounded-[2.5rem] bg-[#2E4036] text-white font-black text-lg shadow-2xl shadow-[#2E4036]/20 hover:scale-[1.03] active:scale-95 transition-all flex items-center justify-center gap-3 group"
                 >
                   SIM, É O MEU PET! <ArrowRight size={20} className="group-hover:translate-x-2 transition-transform" />
+                </button>
+                <button
+                  onClick={onReject ?? onClose}
+                  className="px-8 py-4 rounded-[2.5rem] font-bold text-sm opacity-50 hover:opacity-100 transition-all"
+                >
+                  Não é ele
                 </button>
               </div>
             </div>

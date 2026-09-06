@@ -279,7 +279,7 @@ const DonateStep4 = React.memo(({ data, onClose, THEME }: any) => (
 // ==========================================
 // FLUXO: DOAR (CADASTRAR PET)
 // ==========================================
-function FlowDonate({ setFlow, onClose, onSuccess, userId }: { setFlow: (f: FlowType) => void; onClose: () => void; onSuccess?: () => void; userId?: string }) {
+function FlowDonate({ setFlow, onClose, onSuccess, userId, initialPhotos }: { setFlow: (f: FlowType) => void; onClose: () => void; onSuccess?: () => void; userId?: string; initialPhotos?: File[] }) {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [data, setData] = useState<DonateFormData>({
@@ -287,6 +287,13 @@ function FlowDonate({ setFlow, onClose, onSuccess, userId }: { setFlow: (f: Flow
     castrado: false, vacinado: false, especial: false,
     temperamento: [], historia: '', fotos: []
   });
+
+  React.useEffect(() => {
+    if (initialPhotos && initialPhotos.length > 0) {
+      setData((d) => ({ ...d, fotos: initialPhotos.slice(0, 3) }));
+      setStep(1);
+    }
+  }, []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handlePublish = async () => {
@@ -443,7 +450,7 @@ function FlowAdopt({ setFlow, onClose }: { setFlow: (f: FlowType) => void; onClo
 // ==========================================
 // MODAL PRINCIPAL ROOT
 // ==========================================
-export function AdoptPetModal({ isOpen, onClose, onSuccess, userId }: { isOpen: boolean; onClose: () => void; onSuccess?: () => void; userId?: string }) {
+export function AdoptPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos }: { isOpen: boolean; onClose: () => void; onSuccess?: () => void; userId?: string; initialPhotos?: File[] }) {
   const [flow, setFlow] = useState<FlowType>('none');
 
   const handleClose = () => {
@@ -502,7 +509,7 @@ export function AdoptPetModal({ isOpen, onClose, onSuccess, userId }: { isOpen: 
             </div>
           )}
 
-          {flow === 'donate' && <FlowDonate setFlow={setFlow} onClose={handleClose} onSuccess={onSuccess} userId={userId} />}
+          {flow === 'donate' && <FlowDonate setFlow={setFlow} onClose={handleClose} onSuccess={onSuccess} userId={userId} initialPhotos={initialPhotos} />}
           {flow === 'adopt' && <FlowAdopt setFlow={setFlow} onClose={handleClose} />}
         </div>
       </div>

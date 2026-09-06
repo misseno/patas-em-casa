@@ -35,6 +35,8 @@ interface FoundPetModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   userId?: string;
+  initialPhotos?: File[];
+  initialAi?: { especie: 'cao' | 'gato' | 'outro' | ''; raca: string; cores: string[] };
 }
 
 const CORES_OPCOES = ['Preto', 'Branco', 'Marrom', 'Amarelo', 'Caramelo', 'Cinza', 'Malhado', 'Ruivo'];
@@ -83,11 +85,11 @@ const Field = React.memo(({ label, error, children }: { label: string; error?: s
   </div>
 ));
 
-function Step1Base({ data, setData, onNext }: any) {
+function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isAiScanning, setIsAiScanning] = useState(false);
-  const [isPhotoCollapsed, setIsPhotoCollapsed] = useState(false);
-  const [showAiBanner, setShowAiBanner] = useState(false);
+  const [isPhotoCollapsed, setIsPhotoCollapsed] = useState(!!aiPrefilled);
+  const [showAiBanner, setShowAiBanner] = useState(!!aiPrefilled);
   const [showSourceMenu, setShowSourceMenu] = useState(false);
   const [showTagSourceMenu, setShowTagSourceMenu] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -97,10 +99,9 @@ function Step1Base({ data, setData, onNext }: any) {
 
   const validate = () => {
     const e: Record<string, string> = {};
+    // Publicação nunca é barrada por detalhes: só a foto é obrigatória.
+    // Espécie, raça e cores podem ficar vazios ("não identificado") e completar depois.
     if (data.fotos.length === 0) e.fotos = 'Adicione pelo menos uma foto para nos ajudar a identificar o pet';
-    if (!data.especie) e.especie = 'Selecione a espécie';
-    if (data.cores.length === 0) e.cores = 'Selecione pelo menos uma cor';
-    if (!data.racaNaoSei && !data.raca) e.raca = 'Informe a raça ou marque "Não sei"';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -202,7 +203,7 @@ function Step1Base({ data, setData, onNext }: any) {
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="text-[#06D6A0] animate-bounce" />
                 <p className="text-xs font-bold text-[#2E4036]">
-                  IA analisou a foto e preencheu Espécie, Raça e Cores!
+                  IA analisou a foto — confira os campos ✨ e complete o que falta.
                 </p>
               </div>
               <button onClick={() => setShowAiBanner(false)} className="text-xs opacity-40 hover:opacity-100 p-1">
@@ -444,7 +445,7 @@ function Step1Base({ data, setData, onNext }: any) {
       </Field>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Field label="Espécie *" error={errors.especie}>
+        <Field label={showAiBanner && data.especie ? 'Espécie * ✨ IA' : 'Espécie *'} error={errors.especie}>
           <div className="flex gap-2">
             {[{ v: 'cao', l: '🐶 Cão' }, { v: 'gato', l: '🐱 Gato' }, { v: 'outro', l: '🐾 Outro' }].map(({ v, l }) => (
               <button key={v} type="button" onClick={() => setData((d: any) => ({ ...d, especie: v as any }))} className="flex-1 py-3 rounded-2xl text-[11px] font-bold transition-all" style={{ backgroundColor: data.especie === v ? THEME.primary : THEME.bg, color: data.especie === v ? 'white' : 'inherit' }}>{l}</button>
@@ -452,7 +453,7 @@ function Step1Base({ data, setData, onNext }: any) {
           </div>
         </Field>
   
-        <Field label="Raça *" error={errors.raca}>
+        <Field label={showAiBanner && data.raca ? 'Raça * ✨ IA' : 'Raça *'} error={errors.raca}>
           <div className="relative">
             <BreedSelector 
               especie={data.especie || 'cao'} 
@@ -469,7 +470,7 @@ function Step1Base({ data, setData, onNext }: any) {
         </Field>
       </div>
 
-      <Field label="Cores *" error={errors.cores}>
+      <Field label={showAiBanner && data.cores.length ? 'Cores * ✨ IA' : 'Cores *'} error={errors.cores}>
         <div className="flex flex-wrap gap-2">
           {CORES_OPCOES.map(cor => (
             <button key={cor} type="button" onClick={() => toggleCor(cor)} className="px-3 py-1.5 rounded-full text-[11px] font-bold transition-all" style={{ backgroundColor: data.cores.includes(cor) ? THEME.primary : THEME.bg, color: data.cores.includes(cor) ? 'white' : 'inherit' }}>{cor}</button>
@@ -590,7 +591,7 @@ function Step2Base({ data, setData, onNext, onBack, isSubmitting }: any) {
           onClick={onNext} 
           className="flex-1 py-4 rounded-full text-white font-bold shadow-lg flex items-center justify-center gap-2 transition-transform hover:scale-105 active:scale-95" 
           style={{ backgroundColor: THEME.primary }} 
-          disabled={isSubmitting || (data.localizacaoTipo === 'gps' && !data.gpsLat && !data.enderecoManual)}
+          disabled={isSubmitting}
         >
           {isSubmitting ? <Loader2 className="animate-spin" size={20} /> : 'Finalizar Reporte Heroico'}
         </button>
@@ -642,16 +643,33 @@ function Step3({ onClose, matches }: any) {
 const STEP_TITLES = ['Identificação pela Foto', 'Onde ele está?', 'Obrigado Herói!'];
 
 // --- COMPONENTE PRINCIPAL ---
-export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetModalProps) {
+export function FoundPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos, initialAi }: FoundPetModalProps) {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [matches, setMatches] = useState<any[]>([]);
+  const [aiPrefilled, setAiPrefilled] = useState(false);
   const [data, setData] = useState<FormData>({ 
     nome: '', especie: '', raca: '', racaNaoSei: false, idade: '', sexo: '', cores: [], 
     detalhesColeira: '', fotos: [], comportamento: '', localizacaoTipo: 'gps', 
     enderecoManual: '', gpsLat: null, gpsLng: null, gpsEndereco: '', 
     abrigoTipo: 'comigo', abrigoDetalhes: '' 
   });
+
+  // Fluxo foto-primeiro: ao abrir com fotos + IA já processadas, pré-preenche SÓ o que a IA extraiu.
+  // O que faltar fica vazio para completar depois — nada é inventado.
+  useEffect(() => {
+    if (isOpen && initialPhotos && initialPhotos.length > 0) {
+      setData((d) => ({
+        ...d,
+        fotos: initialPhotos.slice(0, 6),
+        ...(initialAi?.especie ? { especie: initialAi.especie as any } : {}),
+        ...(initialAi?.raca ? { raca: initialAi.raca, racaNaoSei: false } : {}),
+        ...(initialAi?.cores?.length ? { cores: initialAi.cores } : {}),
+      }));
+      setAiPrefilled(true);
+      setStep(0);
+    }
+  }, [isOpen]);
 
   const handleNext = async () => {
     if (step === 1) { // Agora Step 1 é o último antes do submit (0 e 1 são forms, 2 é sucesso)
@@ -673,28 +691,30 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
 
         const isResgatado = rest.abrigoTipo === 'comigo' || rest.abrigoTipo === 'ong';
         const defaultName = isResgatado ? 'Pet Resgatado' : 'Pet Avistado';
-        const petType = isResgatado ? 'rescued' : 'spotted';
 
         const res = await PetService.create({ 
           owner_id: userId || '00000000-0000-0000-0000-000000000000', 
-          type: petType as any, 
+          // Banco aceita só lost/found/adopt: vai como 'found'; rescued x spotted
+          // é derivado na vitrine via shelter_details/nome (sem perder a info).
+          type: 'found' as any, 
           name: rest.nome || defaultName, 
           breed: rest.raca, 
-          species: rest.especie as any, 
+          species: (rest.especie || 'outro') as any, 
           description: rest.comportamento,
           location: { 
             lat: rest.gpsLat || 0, 
             lng: rest.gpsLng || 0, 
             address: rest.enderecoManual 
           }, 
-          status: 'active' 
+          status: 'active',
+          shelter_details: rest.abrigoTipo,
         }, orderedFotos);
         
-        // BUSCA DE MATCHES REAIS NA IA!
+        // BUSCA DE MATCHES REAIS NA IA — só contra perdidos (lado tutor).
         if (res.embedding) {
           try {
             console.log("Procurando matches reais com o vetor gerado...");
-            const foundMatches = await PetService.findMatches(res.embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85);
+            const foundMatches = await PetService.findMatches(res.embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85, 'lost');
             setMatches(foundMatches);
           } catch (matchErr) {
             console.error("Erro ao buscar matches:", matchErr);
@@ -703,7 +723,7 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
 
         if (onSuccess) onSuccess();
         setStep(2);
-      } catch { alert('Erro ao salvar reporte.'); } finally { setIsSubmitting(false); }
+      } catch (err: any) { console.error(err); alert(`Erro ao salvar reporte (${err?.message || 'tente de novo'}).`); } finally { setIsSubmitting(false); }
     } else { setStep(step + 1); }
   };
 
@@ -726,7 +746,7 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId }: FoundPetMo
         </div>
         <div className="p-8">
           {step < 2 && <StepBar step={step} total={2} />}
-          {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} />}
+          {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} aiPrefilled={aiPrefilled} />}
           {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} isSubmitting={isSubmitting} />}
           {step === 2 && <Step3 onClose={onClose} matches={matches} />}
         </div>

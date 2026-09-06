@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
@@ -32,6 +32,7 @@ interface LostPetModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   userId?: string;
+  initialPhotos?: File[];
 }
 
 const CORES_OPCOES = ['Preto', 'Branco', 'Marrom', 'Amarelo', 'Caramelo', 'Cinza', 'Malhado', 'Ruivo'];
@@ -86,10 +87,8 @@ function Step1Base({ data, setData, onNext }: {
 
   const validate = () => {
     const e: Record<string, string> = {};
+    // Só o nome é obrigatório; espécie, sexo e cores podem completar depois.
     if (!data.nome.trim()) e.nome = 'Nome é obrigatório';
-    if (!data.especie) e.especie = 'Selecione a espécie';
-    if (!data.sexo) e.sexo = 'Selecione o sexo';
-    if (data.cores.length === 0) e.cores = 'Selecione pelo menos uma cor';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -228,8 +227,8 @@ function Step2Base({ data, setData, onNext, onBack }: {
 
   const validate = () => {
     const e: Record<string, string> = {};
+    // Só a foto é obrigatória; a descrição pode completar depois.
     if (data.fotos.length === 0) e.fotos = 'Adicione pelo menos 1 foto';
-    if (!data.descEmocional.trim()) e.descEmocional = 'Este campo nos ajuda muito — conte sobre ele';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -434,15 +433,9 @@ function Step3Base({ data, setData, onNext, onBack }: {
   };
 
   const validate = () => {
-    const e: Record<string, string> = {};
-    if (data.localizacaoTipo === 'gps' && !data.gpsLat) {
-      e.loc = 'Clique em "Usar minha localização" para capturar o GPS';
-    }
-    if (data.localizacaoTipo === 'manual' && !data.enderecoManual.trim()) {
-      e.loc = 'Digite o endereço ou ponto de referência';
-    }
-    setErrors(e);
-    return Object.keys(e).length === 0;
+    // Localização é opcional: publica mesmo sem GPS (completa depois).
+    setErrors({});
+    return true;
   };
 
   return (
@@ -562,8 +555,8 @@ function Step3Base({ data, setData, onNext, onBack }: {
 
 const Step3 = React.memo(Step3Base);
 
-// --- ETAPA 4: SUCESSO + COMPARTILHAR ---
-function Step4({ data, onClose }: { data: FormData; onClose: () => void }) {
+// --- ETAPA 4: SUCESSO + MATCHES + COMPARTILHAR ---
+function Step4({ data, onClose, matches }: { data: FormData; onClose: () => void; matches?: any[] }) {
   const shareUrl = `https://patasemcasa.com/busca/${data.nome.toLowerCase().replace(/\s/g, '-')}-${Date.now()}`;
   const shareMsg = encodeURIComponent(
     `🐾 AJUDA! MEU PET ${data.nome.toUpperCase()} DESAPARECEU!\n\n` +
@@ -602,6 +595,24 @@ function Step4({ data, onClose }: { data: FormData; onClose: () => void }) {
           Compartilhe o link abaixo nos seus grupos. Fique forte, estamos juntos. ❤️
         </p>
       </div>
+
+      {/* Matches reversos: avistados compatíveis encontrados na hora */}
+      {matches && matches.length > 0 ? (
+        <div className="p-4 rounded-2xl text-left" style={{ backgroundColor: '#ECFDF5' }}>
+          <p className="text-xs font-black uppercase tracking-widest mb-3 text-green-700">⚡ Pets avistados parecidos ({matches.length})</p>
+          <div className="flex flex-col gap-2 max-h-40 overflow-y-auto">
+            {matches.map((m: any) => (
+              <div key={m.id} className="flex items-center gap-3 bg-white p-3 rounded-xl shadow-sm">
+                <div className="flex-1">
+                  <p className="text-sm font-bold">{m.name}</p>
+                  <p className="text-[10px] opacity-60 uppercase font-bold">{m.breed}</p>
+                </div>
+                <p className="text-xs font-black text-green-600">{(m.similarity * 100).toFixed(0)}% Match</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* Alerta Resumo */}
       <div className="p-4 rounded-2xl text-left space-y-1" style={{ backgroundColor: THEME.bg }}>
@@ -665,26 +676,33 @@ const STEP_TITLES = [
 ];
 
 // --- COMPONENTE PRINCIPAL ---
-export function LostPetModal({ isOpen, onClose, onSuccess, userId }: LostPetModalProps) {
+export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos }: LostPetModalProps) {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [matches, setMatches] = useState<any[]>([]);
   const [data, setData] = useState<FormData>({
     nome: '', especie: '', raca: '', idade: '', sexo: '', cores: [], descEmocional: '',
     fotos: [],
     localizacaoTipo: 'gps', enderecoManual: '', gpsLat: null, gpsLng: null, gpsEndereco: '',
   });
 
+  useEffect(() => {
+    if (isOpen && initialPhotos && initialPhotos.length > 0) {
+      setData((d) => ({ ...d, fotos: initialPhotos.slice(0, 6) }));
+    }
+  }, [isOpen]);
+
   const handleNext = async () => {
     if (step === 2) {
       setIsSubmitting(true);
       try {
         const { fotos, ...rest } = data;
-        await PetService.create({
+        const res = await PetService.create({
           owner_id: userId || '00000000-0000-0000-0000-000000000000', // Default guest UUID
           type: 'lost',
           name: rest.nome,
           breed: rest.raca,
-          species: rest.especie as any,
+          species: (rest.especie || 'outro') as any,
           description: rest.descEmocional,
           location: {
             lat: rest.gpsLat || 0,
@@ -693,10 +711,19 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId }: LostPetModa
           },
           status: 'active'
         }, fotos);
+        // Motor nos dois sentidos: ao cadastrar o perdido, busca avistados (lado herói).
+        const embedding = (res as any)?.embedding;
+        if (embedding) {
+          try {
+            const found = await PetService.findMatches(embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85, 'found');
+            setMatches(found || []);
+          } catch { /* mantém fluxo mesmo sem matches */ }
+        }
         if (onSuccess) onSuccess();
         setStep(3);
-      } catch (err) {
-        alert('Erro ao salvar no banco.');
+      } catch (err: any) {
+        console.error(err);
+        alert(`Erro ao salvar no banco (${err?.message || 'tente de novo'}).`);
       } finally {
         setIsSubmitting(false);
       }
@@ -709,6 +736,7 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId }: LostPetModa
     onClose();
     setTimeout(() => {
       setStep(0);
+      setMatches([]);
       setData({ nome: '', especie: '', raca: '', idade: '', sexo: '', cores: [], descEmocional: '', fotos: [], localizacaoTipo: 'gps', enderecoManual: '', gpsLat: null, gpsLng: null, gpsEndereco: '' });
     }, 400);
   };
@@ -748,7 +776,7 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId }: LostPetModa
               )}
             </div>
           )}
-          {step === 3 && <Step4 data={data} onClose={handleClose} />}
+          {step === 3 && <Step4 data={data} onClose={handleClose} matches={matches} />}
         </div>
       </div>
       <style>{`@keyframes slideUp { from { opacity: 0; transform: translateY(30px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }`}</style>

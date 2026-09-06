@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS public.pets (
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'resolved')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     shelter_details TEXT,
-    embedding VECTOR(384) -- Ajustado para 384 dimensões (tamanho comum de modelos como Xenova/all-MiniLM-L6-v2)
+    embedding VECTOR(512) -- Vetor do CLIP (Xenova/clip-vit-base-patch32), 512 dimensões
 );
 
 -- Habilitar RLS (Row Level Security) - opcional para desenvolvimento
@@ -31,9 +31,13 @@ CREATE POLICY "Inserção pública de pets"
 ON public.pets FOR INSERT 
 WITH CHECK (true);
 
+-- Realtime: sem esta linha o app NÃO recebe alertas automáticos de novos avistamentos.
+-- Rode uma vez no SQL Editor do dashboard (o setup local não tem permissão para isso).
+-- ALTER PUBLICATION supabase_realtime ADD TABLE public.pets;
+
 -- Função de busca vetorial customizada para cruzamento de matches
 CREATE OR REPLACE FUNCTION match_pets(
-  query_embedding VECTOR(384),
+  query_embedding VECTOR(512),
   match_threshold FLOAT,
   match_count INT,
   raio_km FLOAT,
