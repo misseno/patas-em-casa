@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LM Studio Chat Local</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Marked.js para Markdown -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- Highlight.js para código -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    
+    pre code {
+      border-radius: 0.5rem;
+      font-size: 0.875rem;
+    }
+    .prose p { margin-bottom: 0.75rem; }
+    .prose ul { list-style-type: disc; margin-left: 1.5rem; margin-bottom: 0.75rem; }
+    .prose ol { list-style-type: decimal; margin-left: 1.5rem; margin-bottom: 0.75rem; }
+    .prose code:not(pre code) {
+      background: #334155;
+      padding: 0.15rem 0.35rem;
+      border-radius: 0.25rem;
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 flex flex-col h-screen font-sans">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-6 py-3 flex items-center justify-between z-10">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 font-bold text-lg">
+        ⚡
+      </div>
+      <div>
+        <h1 class="font-bold text-base flex items-center gap-2">
+          LM Studio Chat Local
+          <span id="status-badge" class="px-2 py-0.5 text-xs rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Conectando...</span>
+        </h1>
+        <p class="text-xs text-slate-400">100% Offline • Sem consumo de créditos • Privado</p>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700">
+        <span class="text-xs text-slate-400 font-medium">Modelo:</span>
+        <select id="model-select" class="bg-transparent text-xs text-slate-200 outline-none cursor-pointer">
+          <option value="gemma-4-e4b-it">gemma-4-e4b-it</option>
+        </select>
+      </div>
+
+      <button id="btn-export" title="Exportar conversa em Markdown" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 rounded-lg border border-slate-700 transition flex items-center gap-1">
+        📥 Exportar
+      </button>
+
+      <button id="btn-clear" title="Limpar conversa" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 rounded-lg border border-slate-700 transition flex items-center gap-1">
+        🗑️ Limpar
+      </button>
+    </div>
+  </header>
+
+  <!-- Chat History Container -->
+  <main id="chat-container" class="flex-1 overflow-y-auto px-4 md:px-24 lg:px-48 py-6 space-y-6">
+    <!-- Mensagem de Boas-vindas -->
+    <div id="welcome-card" class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center max-w-xl mx-auto shadow-sm">
+      <div class="text-3xl mb-2">🚀</div>
+      <h2 class="text-lg font-bold text-slate-200 mb-1">Seu Agente Local do LM Studio</h2>
+      <p class="text-xs text-slate-400 leading-relaxed mb-4">
+        Conectado ao projeto <code class="text-indigo-400 font-mono">D:\projetos\patas-em-casa</code>.<br>
+        Suas conversas são <strong>salvas automaticamente</strong> neste navegador!
+      </p>
+      <div class="grid grid-cols-2 gap-2 text-left text-xs">
+        <div class="p-2.5 rounded-lg bg-slate-800/60 border border-slate-700/50 cursor-pointer hover:bg-slate-800 transition" onclick="fillPrompt('Faça uma análise completa dos arquivos do projeto')">
+          💡 "Análise completa do projeto"
+        </div>
+        <div class="p-2.5 rounded-lg bg-slate-800/60 border border-slate-700/50 cursor-pointer hover:bg-slate-800 transition" onclick="fillPrompt('Leia o src/App.tsx e sugira melhorias de arquitetura')">
+          💡 "Analisar e refatorar App.tsx"
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Input Footer -->
+  <footer class="border-t border-slate-800 bg-slate-900/90 backdrop-blur px-4 md:px-24 lg:px-48 py-4">
+    <!-- Attached Files Preview Area -->
+    <div id="attachments-preview" class="flex flex-wrap gap-2 mb-2 empty:hidden"></div>
+
+    <form id="chat-form" class="relative flex items-end gap-2 bg-slate-800/90 border border-slate-700 rounded-2xl p-2 shadow-xl focus-within:border-indigo-500 transition">
+      <!-- File upload input hidden -->
+      <input type="file" id="file-input" multiple class="hidden" accept=".txt,.md,.json,.csv,.js,.ts,.tsx,.py,.sql,.html,.css,.xml,.yml,.yaml,.png,.jpg,.jpeg,.webp">
+      
+      <button
+        type="button"
+        id="attach-btn"
+        title="Anexar arquivo ou imagem (ou arraste e solte na janela)"
+        class="text-slate-400 hover:text-slate-200 p-2 rounded-xl transition flex items-center justify-center shrink-0 hover:bg-slate-700/60"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path>
+        </svg>
+      </button>
+
+      <textarea
+        id="prompt-input"
+        rows="1"
+        placeholder="Digite sua mensagem ou arraste arquivos aqui... (Shift + Enter para nova linha)"
+        class="w-full bg-transparent text-slate-100 placeholder-slate-400 resize-none px-2 py-2 text-sm outline-none max-h-48"
+      ></textarea>
+
+      <button
+        type="submit"
+        id="send-btn"
+        class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium p-2.5 rounded-xl transition flex items-center justify-center shrink-0 shadow-md shadow-indigo-600/30"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
+        </svg>
+      </button>
+    </form>
+    <div class="text-[11px] text-center text-slate-500 mt-2">
+      Servidor LM Studio: <span id="server-url" class="text-indigo-400 font-mono">http://127.0.0.1:1234</span> • Histórico persistido localmente • 100% Offline
+    </div>
+  </footer>
+
+  <!-- Drop Overlay -->
+  <div id="drop-overlay" class="fixed inset-0 bg-indigo-950/80 backdrop-blur-sm border-4 border-dashed border-indigo-500 rounded-3xl m-4 flex flex-col items-center justify-center z-50 pointer-events-none hidden transition">
+    <div class="text-5xl mb-3 animate-bounce">📂</div>
+    <div class="text-xl font-bold text-indigo-200">Solte os arquivos aqui para anexar</div>
+    <div class="text-xs text-indigo-400 mt-1">Suporta .txt, .csv, .json, .md, código fonte e imagens</div>
+  </div>
+
+  <script>
+    const API_BASE = '';
+    const STORAGE_KEY = 'patas_chat_history_v1';
+    const chatContainer = document.getElementById('chat-container');
+    const chatForm = document.getElementById('chat-form');
+    const promptInput = document.getElementById('prompt-input');
+    const sendBtn = document.getElementById('send-btn');
+    const modelSelect = document.getElementById('model-select');
+    const statusBadge = document.getElementById('status-badge');
+    const btnClear = document.getElementById('btn-clear');
+    const btnExport = document.getElementById('btn-export');
+    const attachBtn = document.getElementById('attach-btn');
+    const fileInput = document.getElementById('file-input');
+    const attachmentsPreview = document.getElementById('attachments-preview');
+    const dropOverlay = document.getElementById('drop-overlay');
+    const welcomeCard = document.getElementById('welcome-card');
+
+    let attachedFiles = [];
+
+    // Carrega histórico persistido ou inicia com prompt padrão
+    let messages = loadPersistedMessages();
+
+    function loadPersistedMessages() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+      return [
+        {
+          role: 'system',
+          content: 'Você é um assistente especialista em desenvolvimento web, TypeScript, React e Node.js. Responda em português com clareza, concisão e código formatado com blocos markdown.'
+        }
+      ];
+    }
+
+    function persistMessages() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      } catch {}
+    }
+
+    // Renderiza mensagens salvas ao carregar
+    function restoreChatUI() {
+      const nonSystem = messages.filter(m => m.role !== 'system');
+      if (nonSystem.length > 0 && welcomeCard) {
+        welcomeCard.style.display = 'none';
+      }
+      nonSystem.forEach(msg => {
+        const text = typeof msg.content === 'string' ? msg.content : (msg.content?.[0]?.text || '');
+        appendMessage(msg.role, text, [], false);
+      });
+      hljs.highlightAll();
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    // Auto resize textarea
+    promptInput.addEventListener('input', function() {
+      this.style.height = 'auto';
+      this.style.height = (this.scrollHeight) + 'px';
+    });
+
+    promptInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        chatForm.dispatchEvent(new Event('submit'));
+      }
+    });
+
+    function fillPrompt(text) {
+      promptInput.value = text;
+      promptInput.focus();
+      promptInput.dispatchEvent(new Event('input'));
+    }
+
+    // Gerenciamento de Anexos
+    attachBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      handleFiles(Array.from(e.target.files));
+      fileInput.value = '';
+    });
+
+    // Drag and drop
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropOverlay.classList.add('hidden');
+      }
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.add('hidden');
+      if (e.dataTransfer?.files?.length) {
+        handleFiles(Array.from(e.dataTransfer.files));
+      }
+    });
+
+    function handleFiles(files) {
+      for (const file of files) {
+        const isImage = file.type.startsWith('image/');
+        const reader = new FileReader();
+
+        if (isImage) {
+          reader.onload = () => {
+            attachedFiles.push({ name: file.name, type: 'image', dataUrl: reader.result });
+            renderAttachments();
+          };
+          reader.readAsDataURL(file);
+        } else {
+          reader.onload = () => {
+            attachedFiles.push({
+              name: file.name,
+              type: 'text',
+              content: reader.result,
+              size: (file.size / 1024).toFixed(1) + ' KB',
+            });
+            renderAttachments();
+          };
+          reader.readAsText(file);
+        }
+      }
+    }
+
+    function renderAttachments() {
+      attachmentsPreview.innerHTML = '';
+      attachedFiles.forEach((file, index) => {
+        const tag = document.createElement('div');
+        tag.className = 'flex items-center gap-1.5 px-2.5 py-1 bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 shadow-sm';
+        
+        if (file.type === 'image') {
+          tag.innerHTML = `
+            <img src="${file.dataUrl}" class="w-4 h-4 rounded object-cover">
+            <span class="truncate max-w-[120px]" title="${file.name}">${file.name}</span>
+            <button type="button" class="ml-1 text-slate-400 hover:text-rose-400 font-bold" onclick="removeAttachment(${index})">×</button>
+          `;
+        } else {
+          tag.innerHTML = `
+            <span>📄</span>
+            <span class="truncate max-w-[120px]" title="${file.name}">${file.name}</span>
+            <span class="text-[10px] text-slate-500">(${file.size})</span>
+            <button type="button" class="ml-1 text-slate-400 hover:text-rose-400 font-bold" onclick="removeAttachment(${index})">×</button>
+          `;
+        }
+        attachmentsPreview.appendChild(tag);
+      });
+    }
+
+    window.removeAttachment = function(index) {
+      attachedFiles.splice(index, 1);
+      renderAttachments();
+    };
+
+    async function checkServer() {
+      try {
+        const res = await fetch(`${API_BASE}/v1/models`);
+        if (res.ok) {
+          const data = await res.json();
+          statusBadge.textContent = 'Conectado ✓';
+          statusBadge.className = 'px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+          
+          if (data.data && data.data.length > 0) {
+            const chatModels = data.data.filter(
+              m => !m.id.toLowerCase().includes('embed') && !m.id.toLowerCase().includes('embedding')
+            );
+            const modelsToShow = chatModels.length > 0 ? chatModels : data.data;
+
+            const currentVal = modelSelect.value;
+            modelSelect.innerHTML = '';
+            modelsToShow.forEach(m => {
+              const opt = document.createElement('option');
+              opt.value = m.id;
+              opt.textContent = m.id;
+              if (m.id === currentVal) opt.selected = true;
+              modelSelect.appendChild(opt);
+            });
+          }
+        } else {
+          throw new Error();
+        }
+      } catch (e) {
+        statusBadge.textContent = 'Desconectado ✗';
+        statusBadge.className = 'px-2 py-0.5 text-xs rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30';
+      }
+    }
+
+    checkServer();
+    setInterval(checkServer, 8000);
+
+    btnClear.addEventListener('click', () => {
+      messages = [messages[0]];
+      persistMessages();
+      attachedFiles = [];
+      renderAttachments();
+      chatContainer.innerHTML = '';
+      const welcome = document.createElement('div');
+      welcome.className = 'bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center max-w-xl mx-auto shadow-sm';
+      welcome.innerHTML = `
+        <div class="text-3xl mb-2">🧹</div>
+        <h2 class="text-lg font-bold text-slate-200 mb-1">Conversa Reiniciada</h2>
+        <p class="text-xs text-slate-400">Histórico de contexto limpo com sucesso!</p>
+      `;
+      chatContainer.appendChild(welcome);
+    });
+
+    btnExport.addEventListener('click', () => {
+      const nonSystem = messages.filter(m => m.role !== 'system');
+      if (nonSystem.length === 0) {
+        alert('Não há mensagens na conversa para exportar.');
+        return;
+      }
+      let md = `# Conversa com LM Studio Local - Patas em Casa\nData: ${new Date().toLocaleString()}\n\n---\n\n`;
+      nonSystem.forEach(m => {
+        const author = m.role === 'user' ? '👤 Você' : '🤖 Agente LM Studio';
+        const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+        md += `### ${author}\n\n${content}\n\n---\n\n`;
+      });
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `conversa-lmstudio-${new Date().toISOString().slice(0, 10)}.md`;
+      link.click();
+    });
+
+    function appendMessage(role, text = '', attachedList = [], scroll = true) {
+      if (welcomeCard && welcomeCard.parentNode) {
+        welcomeCard.style.display = 'none';
+      }
+
+      const msgDiv = document.createElement('div');
+      msgDiv.className = `flex gap-3 ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+      const isUser = role === 'user';
+      const bubble = document.createElement('div');
+      bubble.className = isUser 
+        ? 'bg-indigo-600/90 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-2xl text-sm shadow-md space-y-2'
+        : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-2xl rounded-tl-sm px-5 py-4 max-w-3xl text-sm shadow-md prose prose-invert w-full';
+
+      if (isUser) {
+        if (attachedList.length > 0) {
+          const filesDiv = document.createElement('div');
+          filesDiv.className = 'flex flex-wrap gap-1.5 pb-1 border-b border-indigo-500/40 text-xs';
+          attachedList.forEach(f => {
+            if (f.type === 'image') {
+              filesDiv.innerHTML += `<div class="flex items-center gap-1 bg-indigo-700/60 px-2 py-1 rounded"><img src="${f.dataUrl}" class="w-4 h-4 rounded object-cover"> ${f.name}</div>`;
+            } else {
+              filesDiv.innerHTML += `<div class="bg-indigo-700/60 px-2 py-1 rounded">📄 ${f.name}</div>`;
+            }
+          });
+          bubble.appendChild(filesDiv);
+        }
+        const textP = document.createElement('p');
+        textP.textContent = text;
+        bubble.appendChild(textP);
+      } else {
+        bubble.innerHTML = text ? marked.parse(text) : '<span class="animate-pulse text-indigo-400">Pensando...</span>';
+      }
+
+      msgDiv.appendChild(bubble);
+      chatContainer.appendChild(msgDiv);
+      if (scroll) chatContainer.scrollTop = chatContainer.scrollHeight;
+      return bubble;
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = promptInput.value.trim();
+      if (!text && attachedFiles.length === 0) return;
+
+      const currentAttachments = [...attachedFiles];
+      attachedFiles = [];
+      renderAttachments();
+
+      appendMessage('user', text || '(Arquivo enviado)', currentAttachments);
+
+      let formattedUserContent = text;
+      const textAttachments = currentAttachments.filter(f => f.type === 'text');
+      const imageAttachments = currentAttachments.filter(f => f.type === 'image');
+
+      if (textAttachments.length > 0) {
+        const filesContext = textAttachments.map(f => `--- ARQUIVO: ${f.name} ---\n${f.content}\n--- FIM DE ${f.name} ---`).join('\n\n');
+        formattedUserContent = `${formattedUserContent ? formattedUserContent + '\n\n' : ''}Conteúdo dos arquivos anexados:\n\n${filesContext}`;
+      }
+
+      let messagePayload;
+      if (imageAttachments.length > 0) {
+        const contentParts = [];
+        if (formattedUserContent) {
+          contentParts.push({ type: 'text', text: formattedUserContent });
+        }
+        imageAttachments.forEach(img => {
+          contentParts.push({
+            type: 'image_url',
+            image_url: { url: img.dataUrl }
+          });
+        });
+        messagePayload = { role: 'user', content: contentParts };
+      } else {
+        messagePayload = { role: 'user', content: formattedUserContent };
+      }
+
+      messages.push(messagePayload);
+      persistMessages();
+      
+      promptInput.value = '';
+      promptInput.style.height = 'auto';
+      sendBtn.disabled = true;
+
+      const aiBubble = appendMessage('assistant');
+      let fullAssistantText = '';
+      const toolsContainer = document.createElement('div');
+      toolsContainer.className = 'space-y-1.5 mb-3 text-xs';
+      aiBubble.innerHTML = '';
+      aiBubble.appendChild(toolsContainer);
+
+      const responseContentDiv = document.createElement('div');
+      responseContentDiv.innerHTML = '<span class="animate-pulse text-indigo-400">Analisando e processando...</span>';
+      aiBubble.appendChild(responseContentDiv);
+
+      try {
+        const response = await fetch(`${API_BASE}/api/agent-chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: modelSelect.value || 'gemma-4-e4b-it',
+            messages: messages,
+          })
+        });
+
+        if (!response.ok) {
+          const errData = await response.text();
+          throw new Error(`Erro na API (${response.status}): ${errData}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const ev of events) {
+            const lines = ev.split('\n');
+            let eventType = '';
+            let eventData = null;
+
+            for (const line of lines) {
+              if (line.startsWith('event: ')) {
+                eventType = line.slice(7).trim();
+              } else if (line.startsWith('data: ')) {
+                try {
+                  eventData = JSON.parse(line.slice(6));
+                } catch {}
+              }
+            }
+
+            if (eventType === 'tool_call' && eventData) {
+              const toolBadge = document.createElement('div');
+              toolBadge.className = 'flex items-center gap-2 px-2.5 py-1 bg-slate-800/80 border border-slate-700 rounded-md text-amber-300 font-mono text-[11px]';
+              toolBadge.innerHTML = `⚙️ Executando: <strong>${eventData.name}</strong> ${JSON.stringify(eventData.args || {})}`;
+              toolsContainer.appendChild(toolBadge);
+              chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
+
+            if (eventType === 'message' && eventData?.content) {
+              fullAssistantText += eventData.content;
+              responseContentDiv.innerHTML = marked.parse(fullAssistantText);
+              hljs.highlightAll();
+              chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
+
+            if (eventType === 'error' && eventData?.message) {
+              responseContentDiv.innerHTML = `<span class="text-rose-400">❌ ${eventData.message}</span>`;
+            }
+          }
+        }
+
+        if (fullAssistantText) {
+          messages.push({ role: 'assistant', content: fullAssistantText });
+          persistMessages();
+        }
+      } catch (err) {
+        responseContentDiv.innerHTML = `<span class="text-rose-400">❌ Erro ao comunicar com LM Studio: ${err.message}</span>`;
+      } finally {
+        sendBtn.disabled = false;
+        hljs.highlightAll();
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      }
+    });
+
+    // Inicia restaurando mensagens anteriores
+    restoreChatUI();
+  </script>
+</body>
+</html>
+
+

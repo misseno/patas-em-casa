@@ -11,7 +11,10 @@
     "test-db": "node test-db.mjs",
     "wake-db": "node wake-db.mjs",
     "netlify:dev": "npx netlify-cli dev",
-    "netlify:deploy": "npx netlify-cli deploy"
+    "netlify:deploy": "npx netlify-cli deploy",
+    "chat": "node scripts/chat-lmstudio.mjs",
+    "chat:ui": "node scripts/chat-server.mjs",
+    "aider": "node scripts/run-aider.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.103.0",

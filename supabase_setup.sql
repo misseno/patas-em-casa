@@ -104,3 +104,40 @@ BEGIN
   LIMIT match_count;
 END;
 $$;
+
+-- ============================================================================
+-- CHAT INTERNO SEGURO & CONFIANÇA PROGRESSIVA (SEM WHATSAPP / CUSTO ZERO)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.match_sessions (
+    match_key TEXT PRIMARY KEY,
+    tutor_validated BOOLEAN NOT NULL DEFAULT FALSE,
+    heroi_validated BOOLEAN NOT NULL DEFAULT FALSE,
+    trust_stage TEXT NOT NULL DEFAULT 'anonymous' CHECK (trust_stage IN ('anonymous', 'verified')),
+    tutor_display_name TEXT,
+    heroi_display_name TEXT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.match_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    match_key TEXT NOT NULL,
+    sender_role TEXT NOT NULL CHECK (sender_role IN ('tutor', 'heroi')),
+    sender_device_id TEXT NOT NULL,
+    message_type TEXT NOT NULL DEFAULT 'text' CHECK (message_type IN ('text', 'photo', 'validation')),
+    content TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+ALTER TABLE public.match_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.match_messages ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Leitura pública match_sessions" ON public.match_sessions FOR SELECT USING (true);
+CREATE POLICY "Inserção pública match_sessions" ON public.match_sessions FOR INSERT WITH CHECK (true);
+CREATE POLICY "Atualização pública match_sessions" ON public.match_sessions FOR UPDATE USING (true);
+
+CREATE POLICY "Leitura pública match_messages" ON public.match_messages FOR SELECT USING (true);
+CREATE POLICY "Inserção pública match_messages" ON public.match_messages FOR INSERT WITH CHECK (true);
+
+-- Para chat em tempo real no Supabase, habilite também no SQL Editor:
+-- ALTER PUBLICATION supabase_realtime ADD TABLE public.match_messages;
+-- ALTER PUBLICATION supabase_realtime ADD TABLE public.match_sessions;

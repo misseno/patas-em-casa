@@ -2,40 +2,24 @@ import React, { useState, useEffect, useRef } from 'react';
 import './index.css';
 import { LostPetModal } from './components/LostPetModal';
 import { FoundPetModal } from './components/FoundPetModal';
-import { AdoptPetModal } from './components/AdoptPetModal';
 import { AuthModal } from './components/AuthModal';
-import { HeroesCarousel } from './components/HeroesCarousel';
 import { ReunionMap } from './components/ReunionMap';
-import { MapHeroCarousel } from './components/MapHeroCarousel';
 import { PhotoFirstGate, type PhotoGateFlow } from './components/PhotoFirstGate';
 import { prefillFromPhoto, type AiPrefill } from './lib/petAiPrefill';
 import { SinalDeLuzOverlay } from './components/SinalDeLuzOverlay';
 import { NotificationToast, type Notification } from './components/NotificationToast';
-import { PetService, getMyPetIds } from './lib/PetService';
-import { AuthService } from './lib/AuthService';
+import { PetService, getMyPetIds, getMyFoundPetIds } from './lib/PetService';
+import { GamerHudHeader } from './components/GamerHudHeader';
+import { HeroActionLauncher } from './components/HeroActionLauncher';
+import { RescueMissionCard } from './components/RescueMissionCard';
+import { GameDockNav } from './components/GameDockNav';
 import { supabase } from './lib/supabase';
 import { 
-  Heart, 
-  Search, 
   MapPin, 
-  Camera, 
-  MessageCircle, 
-  X, 
-  Award, 
-  PawPrint, 
   ArrowRight, 
-  Bell, 
-  Phone,
   User,
   LogOut,
   CheckCircle2,
-  Share2,
-  Settings,
-  LayoutGrid,
-  Zap,
-  Sparkles,
-  ChevronRight,
-  Map as MapIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -118,26 +102,20 @@ async function handleGpsAddr(lat: number, lng: number) {
 
 
 const App: React.FC = () => {
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [view, setView] = useState('home'); 
+  const [view, setView] = useState<'home' | 'alerts'>('home'); 
   const [selectedPet, setSelectedPet] = useState<any>(null);
   const [activeDetailImg, setActiveDetailImg] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showLostModal, setShowLostModal] = useState(false);
   const [showFoundModal, setShowFoundModal] = useState(false);
-  const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [filter, setFilter] = useState('all');
   const [filterEspecie, setFilterEspecie] = useState('all');
-  const [profileTab, setProfileTab] = useState('alertas');
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [showSimPanel, setShowSimPanel] = useState(false);
   const [showReunionMap, setShowReunionMap] = useState(false);
-  const [isMapView, setIsMapView] = useState(false);
-  const [isGuestMode, setIsGuestMode] = useState(false);
   const [pets, setPets] = useState<any[]>([]);
   const [showSinalDeLuz, setShowSinalDeLuz] = useState(false);
-  const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any } | null>(null);
+  const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any, similarityPct?: number } | null>(null);
   // Fluxo foto-primeiro
   const [photoGateOpen, setPhotoGateOpen] = useState(false);
   const [photoGateFlow, setPhotoGateFlow] = useState<PhotoGateFlow>('found');
@@ -179,12 +157,6 @@ const App: React.FC = () => {
     setNotifications(prev => prev.filter(n => n.id !== id));
   };
 
-  useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 50);
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   // Carregar dados reais do Supabase
   const mapDbPet = (p: any) => {
     let statusType = p.type;
@@ -224,13 +196,15 @@ const App: React.FC = () => {
   const loadPets = async () => {
     try {
       const data = await PetService.getAll();
-      if (data && data.length > 0) {
-        setPets(data.map(mapDbPet));
+      const relevant = (data || []).filter((p: any) => p.type !== 'adopt');
+      if (relevant.length > 0) {
+        setPets(relevant.map(mapDbPet));
       } else {
-        setPets([]);
+        setPets(MOCK_PETS);
       }
     } catch (err) {
-      console.error('Erro ao carregar do Supabase:', err);
+      console.warn('Usando dados mock para exibição:', err);
+      setPets(MOCK_PETS);
     }
   };
 
@@ -323,7 +297,6 @@ const App: React.FC = () => {
   const handleLoginSuccess = (user: any) => {
     setCurrentUser(user);
     setShowAuth(false);
-    setIsGuestMode(false);
     addNotification({ 
       title: `Olá, ${user.full_name.split(' ')[0]}!`, 
       message: 'Sua identidade foi validada com sucesso.', 
@@ -331,18 +304,17 @@ const App: React.FC = () => {
     });
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await supabase.auth.signOut().catch(() => {});
     setCurrentUser(null);
-    setIsGuestMode(false);
     setView('home');
   };
 
   const handleGuestEntry = () => {
-    setIsGuestMode(true);
     setShowAuth(false);
     addNotification({ 
-      title: 'Modo Convidado', 
-      message: 'Você está explorando como visitante.', 
+      title: 'Modo Visitante', 
+      message: 'Você pode reportar e acompanhar alertas livremente.', 
       type: 'info' 
     });
   };
@@ -377,8 +349,7 @@ const App: React.FC = () => {
   const handleCompleteDetails = () => {
     setPhotoGateOpen(false);
     if (photoGateFlow === 'found') setShowFoundModal(true);
-    else if (photoGateFlow === 'lost') setShowLostModal(true);
-    else setShowAdoptModal(true);
+    else setShowLostModal(true);
   };
 
   const handleQuickPublish = async () => {
@@ -394,10 +365,10 @@ const App: React.FC = () => {
         address = await handleGpsAddr(lat, lng);
       } catch { /* publica mesmo sem GPS */ }
       const ai = gateResult.ai;
-      // O banco só aceita type lost/found/adopt: avistado vai como 'found'
+      // O banco só aceita type lost/found: avistado vai como 'found'
       // (a vitrine deriva spotted/rescued do nome/shelter_details).
-      const type = photoGateFlow === 'lost' ? 'lost' : photoGateFlow === 'adopt' ? 'adopt' : 'found';
-      const name = photoGateFlow === 'lost' ? 'Pet Perdido' : photoGateFlow === 'adopt' ? 'Pet para adoção' : 'Pet Avistado';
+      const type = photoGateFlow === 'lost' ? 'lost' : 'found';
+      const name = photoGateFlow === 'lost' ? 'Pet Perdido' : 'Pet Avistado';
       const res: any = await PetService.create({
         owner_id: currentUser?.id || '00000000-0000-0000-0000-000000000000',
         type: type as any,
@@ -412,38 +383,49 @@ const App: React.FC = () => {
       const created = mapDbPet(res?.data?.[0] ?? { id: `tmp-${Date.now()}`, type, name, breed: ai?.raca || '', species: ai?.especie || 'outro', description: '', images: [], location: { lat, lng, address }, status: 'active' });
 
       // Match em background: IA (vetor) com fallback heurístico — publica primeiro, avisa depois.
-      if (type !== 'adopt') {
-        const isLostPub = type === 'lost';
-        const wanted = isLostPub ? ['spotted', 'rescued', 'found'] : ['lost'];
-        let matchList: any[] = [];
-        try {
-          if (res?.embedding) {
-            matchList = (await PetService.findMatches(res.embedding, lat, lng, 0.85, isLostPub ? 'found' : 'lost')).map(mapDbPet);
+      const isLostPub = type === 'lost';
+      const wanted = isLostPub ? ['spotted', 'rescued', 'found'] : ['lost'];
+      let matchList: any[] = [];
+      let topSimilarityPct: number | undefined = undefined;
+      try {
+        if (res?.embedding) {
+          const rawMatches = await PetService.findMatches(res.embedding, lat, lng, 0.85, isLostPub ? 'found' : 'lost');
+          if (rawMatches?.[0]?.similarity) {
+            topSimilarityPct = Math.round(rawMatches[0].similarity * 100);
           }
-        } catch { /* cai no heurístico */ }
-        if (matchList.length === 0) {
-          matchList = petsRef.current
-            .filter((p) => wanted.includes(p.status) && p.id !== created.id)
-            .filter((p) => (isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created)))
-            .slice(0, 3);
+          matchList = rawMatches.map(mapDbPet);
         }
-        if (matchList.length > 0) {
-          const other = matchList[0];
-          setMatchInfo(isLostPub ? { tutor: created, encontrado: other } : { tutor: other, encontrado: created });
-          addNotification({
-            title: isLostPub ? 'Possível correspondência! 🐾' : 'Possível tutor encontrado! 🐾',
-            message: isLostPub
-              ? `Um pet parecido com ${created.name} foi avistado. Ver?`
-              : `${other.name} está sendo procurado. Ver?`,
-            type: 'match',
-            duration: 9000,
-          });
-          setTimeout(() => setShowSinalDeLuz(true), 1200);
-        } else {
-          addNotification({ title: 'Publicado!', message: 'Avistamento registrado. Você pode completar os detalhes quando quiser.', type: 'success' });
-        }
+      } catch { /* cai no heurístico */ }
+      if (matchList.length === 0) {
+        matchList = petsRef.current
+          .filter((p) => wanted.includes(p.status) && p.id !== created.id)
+          .filter((p) => (isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created)))
+          .slice(0, 3);
+      }
+      if (matchList.length > 0) {
+        const other = matchList[0];
+        setMatchInfo(
+          isLostPub
+            ? { tutor: created, encontrado: other, similarityPct: topSimilarityPct }
+            : { tutor: other, encontrado: created, similarityPct: topSimilarityPct }
+        );
+        addNotification({
+          title: isLostPub ? 'Possível correspondência! 🐾' : 'Possível tutor encontrado! 🐾',
+          message: isLostPub
+            ? `Um pet parecido com ${created.name} foi avistado. Ver?`
+            : `${other.name} está sendo procurado. Ver?`,
+          type: 'match',
+          duration: 9000,
+        });
+        setTimeout(() => setShowSinalDeLuz(true), 1200);
       } else {
-        addNotification({ title: 'Publicado!', message: 'Perfil de adoção criado com sucesso.', type: 'success' });
+        addNotification({
+          title: 'Publicado!',
+          message: isLostPub
+            ? 'Alerta de busca ativo. Avisaremos se houver match na região.'
+            : 'Avistamento registrado. Obrigado por ajudar!',
+          type: 'success',
+        });
       }
       setPhotoGateOpen(false);
       setGateResult(null);
@@ -456,6 +438,28 @@ const App: React.FC = () => {
     }
   };
 
+  const myLostPets = pets.filter((p) => p.status === 'lost' && getMyPetIds().includes(String(p.id)));
+  const myFoundPets = pets.filter((p) => ['spotted', 'rescued', 'found'].includes(p.status) && getMyFoundPetIds().includes(String(p.id)));
+  const lostMatchBadge = myLostPets.reduce((acc, mine) => {
+    const hasMatch = pets.some(
+      (p) =>
+        ['spotted', 'rescued', 'found'].includes(p.status) &&
+        !dismissed.includes(`${mine.id}:${p.id}`) &&
+        isPotentialMatch(mine, p)
+    );
+    return acc + (hasMatch ? 1 : 0);
+  }, 0);
+  const foundMatchBadge = myFoundPets.reduce((acc, mine) => {
+    const hasMatch = pets.some(
+      (p) =>
+        p.status === 'lost' &&
+        !dismissed.includes(`${p.id}:${mine.id}`) &&
+        isPotentialMatch(p, mine)
+    );
+    return acc + (hasMatch ? 1 : 0);
+  }, 0);
+  const alertsBadgeCount = lostMatchBadge + foundMatchBadge;
+
   return (
     <div className="min-h-screen text-[#1A1A1A] font-sans selection:bg-[#CC5833] selection:text-white" style={{ backgroundColor: THEME.bg }}>
       
@@ -467,109 +471,33 @@ const App: React.FC = () => {
       />
       <NotificationToast notifications={notifications} removeNotification={removeNotification} />
       
-      {/* Botão flutuante de Simulação (DEBUG) */}
-      {/* BOTÃO PULSE LAB (CRITÉRIO JOBS: MAIS ORGÂNICO) */}
-      <button 
-        onClick={() => setShowSimPanel(!showSimPanel)}
-        className="fixed bottom-6 left-6 z-[150] w-12 h-12 bg-gradient-to-br from-[#2E4036] to-[#405c4d] text-white rounded-full flex items-center justify-center shadow-[0_8px_30px_rgb(46,64,54,0.3)] hover:scale-110 active:scale-95 transition-all group"
-      >
-        <div className="relative">
-          <Zap size={20} className={showSimPanel ? 'text-[#CC5833]' : 'text-white'} />
-          <span className="absolute -top-1 -right-1 flex h-3 w-3">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#CC5833] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-[#CC5833]"></span>
-          </span>
-        </div>
-      </button>
 
-      {/* PAINEL DE SIMULAÇÃO (PULSE HUB) */}
-      <AnimatePresence>
-        {showSimPanel && (
-          <motion.div 
-            initial={{ opacity: 0, y: 20, x: -10, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, x: -10, scale: 0.95 }}
-            className="fixed bottom-20 left-6 z-[150] w-[280px] bg-white/90 backdrop-blur-xl rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.15)] border border-white/50 p-7 space-y-4"
-          >
-            <div className="flex items-center justify-between mb-4">
-               <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-[#2E4036]/40">
-                Pulse Hub
-              </h3>
-              <Zap size={14} className="text-[#CC5833]" />
-            </div>
-            
-            <button 
-              onClick={() => {
-                addNotification({ title: 'Novo Registro', message: 'Você reportou: Tobias está perdido. Buscando Matches...', type: 'info' });
-                setShowSimPanel(false);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-[#F2F0E9] text-[10px] font-bold text-left hover:bg-[#CC5833] hover:text-white transition-all uppercase tracking-tight"
-            >
-              1. Simular Perdi meu Pet
-            </button>
-
-            <button 
-              onClick={() => {
-                addNotification({ title: 'Ação Heroica', message: 'Obrigado! Reportamos que você deixou o Corgi na ONG Paws.', type: 'success' });
-                setShowSimPanel(false);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-[#F2F0E9] text-[10px] font-bold text-left hover:bg-[#06D6A0] hover:text-[#2E4036] transition-all uppercase tracking-tight"
-            >
-              2. Simular Achei um Pet (ONG)
-            </button>
-
-            <button 
-              onClick={() => {
-                // Pegar os dois primeiros pets para simular (como solicitado pelo usuário)
-                const petTutor = pets.length > 0 ? pets[0] : MOCK_PETS[0];
-                const petEncontrado = pets.length > 1 ? pets[1] : MOCK_PETS[1];
-                
-                setMatchInfo({ 
-                  tutor: petTutor, 
-                  encontrado: petEncontrado 
-                });
-                
-                addNotification({ 
-                  title: 'SINAL DE LUZ! 🚨', 
-                  message: `Detectamos uma conexão de esperança para o ${petTutor.name}!`, 
-                  type: 'match', 
-                  duration: 8000 
-                });
-                
-                setShowSimPanel(false);
-                setTimeout(() => setShowSinalDeLuz(true), 1000);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-[#CC5833] text-[10px] font-bold text-left text-white shadow-lg shadow-[#CC5833]/20 hover:scale-[1.02] transition-all uppercase tracking-tight"
-            >
-              3. Simular Sinal de Luz (Match)
-            </button>
-
-            <button 
-              onClick={() => {
-                addNotification({ title: 'Radar Ativo', message: 'Um Golden Retriever para adoção acaba de ser listado!', type: 'match' });
-                setShowSimPanel(false);
-              }}
-              className="w-full py-4 px-4 rounded-2xl bg-[#2E4036] text-[10px] font-bold text-left text-white hover:-translate-y-1 transition-all uppercase tracking-tight"
-            >
-              4. Simular Notificação Radar
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       <LostPetModal isOpen={showLostModal} onClose={() => { setShowLostModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} />
       <FoundPetModal isOpen={showFoundModal} onClose={() => { setShowFoundModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} initialAi={prefillAi} />
-      <AdoptPetModal isOpen={showAdoptModal} onClose={() => { setShowAdoptModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} />
       <PhotoFirstGate isOpen={photoGateOpen} flow={photoGateFlow} isAnalyzing={isAnalyzingPhoto} result={gateResult} isPublishing={isPublishingQuick} onClose={() => setPhotoGateOpen(false)} onFiles={handleGateFiles} onCompleteDetails={handleCompleteDetails} onQuickPublish={handleQuickPublish} />
 
       <AnimatePresence>
-        {showReunionMap && selectedPet && (
-          <ReunionMap pet={selectedPet} onClose={() => setShowReunionMap(false)} />
+        {showReunionMap && (
+          <ReunionMap 
+            pet={selectedPet || pets[0] || MOCK_PETS[0]} 
+            allNearbyPets={pets}
+            matchKey={matchInfo ? `${matchInfo.tutor.id}:${matchInfo.encontrado.id}` : undefined}
+            chatRole={
+              getMyFoundPetIds().includes(String((selectedPet || matchInfo?.encontrado)?.id))
+                ? 'heroi'
+                : 'tutor'
+            }
+            userDisplayName={currentUser?.full_name}
+            onClose={() => setShowReunionMap(false)} 
+            onSelectOtherPet={(p) => setSelectedPet(p)}
+          />
         )}
       </AnimatePresence>
 
       <SinalDeLuzOverlay 
         isOpen={showSinalDeLuz}
+        similarityPct={matchInfo?.similarityPct}
         onClose={() => setShowSinalDeLuz(false)}
         onConfirm={() => {
           setShowSinalDeLuz(false);
@@ -586,290 +514,124 @@ const App: React.FC = () => {
         petEncontrado={matchInfo?.encontrado || { name: 'Pet Avistado', img: '', loc: '' }}
       />
 
-      {/* NAVBAR */}
-      <nav className={`fixed top-6 left-1/2 -translate-x-1/2 z-50 transition-all duration-500 flex items-center justify-between px-6 py-3 rounded-full border border-white/20 shadow-2xl ${isScrolled ? 'w-[90%] md:w-[600px]' : 'w-[95%] md:w-[800px]'} `} style={{ backgroundColor: THEME.glass, backdropFilter: 'blur(16px)' }}>
-        <div className="flex items-center gap-2 cursor-pointer" onClick={() => { setView('home'); setSelectedPet(null); }}>
-          <div className="w-8 h-8 rounded-full bg-[#2E4036] flex items-center justify-center">
-            <Heart size={16} color="white" fill="white" />
-          </div>
-          <span className="font-bold tracking-tighter text-lg hidden sm:block">Patas em Casa</span>
-        </div>
-        
-        <div className="flex items-center gap-4 sm:gap-8 text-sm font-bold opacity-60">
-          <button onClick={() => { setView('explore'); setIsMapView(false); setSelectedPet(null); }} className={`hover:opacity-100 transition-opacity flex items-center gap-2 ${view === 'explore' && !isMapView ? 'text-[#CC5833] opacity-100' : ''}`}>
-             <LayoutGrid size={16} /> <span className="hidden min-[420px]:inline">Explorar</span>
-          </button>
-          <button onClick={() => { setView('explore'); setIsMapView(true); setSelectedPet(null); }} className={`hover:opacity-100 transition-opacity flex items-center gap-2 ${view === 'explore' && isMapView ? 'text-[#CC5833] opacity-100' : ''}`}>
-             <MapIcon size={16} /> <span className="hidden min-[420px]:inline">Mapa</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-4">
-          {!isLoggedIn ? (
-            <button 
-              onClick={() => setShowAuth(true)} 
-              className="flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full bg-[#F2F0E9] border border-black/5 hover:bg-white shadow-sm transition-all group"
-            >
-              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[#CC5833] shadow-sm group-hover:scale-105 transition-transform">
-                <User size={14} />
-              </div>
-              <span className="text-[10px] font-black uppercase text-[#1A1A1A] tracking-wider">
-                {isGuestMode ? 'Convidado' : 'Entrar'}
-              </span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2 animate-in fade-in slide-in-from-right-4 duration-500">
-              <button 
-                onClick={() => setView('profile')} 
-                className="flex items-center gap-3 pl-2 pr-4 py-1.5 rounded-full bg-white border border-[#2E4036]/5 hover:shadow-xl transition-all group"
-              >
-                <div className="relative">
-                  {currentUser.avatar_url ? (
-                    <img src={currentUser.avatar_url} className="w-8 h-8 rounded-full object-cover shadow-sm ring-2 ring-white" alt="" />
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-[#2E4036] flex items-center justify-center text-white text-[10px] font-bold ring-2 ring-white">
-                      {currentUser.full_name.charAt(0)}
-                    </div>
-                  )}
-                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-[#06D6A0] border-2 border-white rounded-full"></span>
-                </div>
-                <div className="flex flex-col text-left">
-                  <span className="text-[10px] font-black uppercase text-[#2E4036] leading-none mb-1 truncate max-w-[70px]">
-                    {currentUser.full_name.split(' ')[0]}
-                  </span>
-                  <span className="text-[9px] font-bold text-[#CC5833] leading-none">
-                    {currentUser.points} pts
-                  </span>
-                </div>
-              </button>
-              
-              <button 
-                onClick={handleLogout}
-                className="w-10 h-10 rounded-full bg-[#F2F0E9] flex items-center justify-center text-[#2E4036]/40 hover:bg-red-50 hover:text-red-500 transition-all group"
-                title="Sair"
-              >
-                <LogOut size={16} className="group-hover:scale-110 transition-transform" />
-              </button>
-            </div>
-          )}
-        </div>
-      </nav>
+      {/* CABEÇALHO LIMPO */}
+      <GamerHudHeader
+        activePetsCount={pets.length}
+        onOpenMap={() => {
+          setSelectedPet(pets[0] || MOCK_PETS[0]);
+          setShowReunionMap(true);
+        }}
+        currentUser={currentUser}
+        onOpenAuth={() => setShowAuth(true)}
+      />
 
       {/* CONTEÚDO PRINCIPAL */}
-      <main className="pt-44 pb-20 px-6">
+      <main className="pt-6 pb-28 px-4 sm:px-6">
         
-        {view === 'home' && (
-          <header className="text-center max-w-4xl mx-auto animate-in fade-in slide-in-from-top-4 duration-1000">
-            <h1 className="text-5xl md:text-[7rem] font-bold tracking-tighter leading-[0.85] mb-6">
-              Conectando histórias <br />
-              <span className="italic font-serif font-light text-[#CC5833]">até o reencontro.</span>
-            </h1>
-            <p className="text-sm md:text-base font-medium opacity-50 max-w-xl mx-auto mb-12 leading-relaxed">
-              Um simples gesto pode mudar tudo. O próximo avistamento pode ser o início de um grande reencontro.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-4xl mx-auto px-4 mt-8">
-              <button 
-                onClick={() => openPhotoGate('lost')} 
-                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-[#2E4036] text-white transition-all hover:scale-[1.02] active:scale-95 shadow-2xl text-left sm:text-center"
-              >
-                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-white/10 flex items-center justify-center group-hover:bg-[#CC5833] transition-colors">
-                  <ArrowRight size={24} />
-                </div>
-                <span className="flex-1">
-                  <span className="block text-lg sm:text-xl font-black tracking-tight">Perdi meu Pet</span>
-                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Avise a comunidade e comece a procurar seu companheiro.</span>
-                </span>
-                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
-              </button>
-
-              <button 
-                onClick={() => openPhotoGate('found')} 
-                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-white border-2 border-black/5 text-[#2E4036] transition-all hover:scale-[1.02] active:scale-95 shadow-xl text-left sm:text-center"
-              >
-                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-[#F2F0E9] flex items-center justify-center group-hover:bg-[#06D6A0]/20 transition-colors">
-                  <Camera size={24} />
-                </div>
-                <span className="flex-1">
-                  <span className="block text-lg sm:text-xl font-black tracking-tight">Encontrei um Pet</span>
-                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Fotografe. Nós fazemos o resto.</span>
-                </span>
-                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
-              </button>
-
-              <button 
-                onClick={() => openPhotoGate('adopt')} 
-                className="group flex flex-row sm:flex-col items-center sm:justify-center gap-4 p-5 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-white border-2 border-[#CC5833]/20 text-[#CC5833] transition-all hover:scale-[1.02] active:scale-95 shadow-xl text-left sm:text-center"
-              >
-                <div className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-full bg-[#CC5833]/10 flex items-center justify-center group-hover:bg-[#CC5833] group-hover:text-white transition-colors">
-                  <Heart size={24} />
-                </div>
-                <span className="flex-1">
-                  <span className="block text-lg sm:text-xl font-black tracking-tight">Quero Adotar</span>
-                  <span className="block text-xs font-medium opacity-60 mt-1 leading-relaxed">Encontre um novo amigo para a sua vida.</span>
-                </span>
-                <ChevronRight size={20} className="sm:hidden opacity-40 shrink-0" />
-              </button>
+        {view === 'home' && !selectedPet && (
+          <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
+            {/* TÍTULO E SLOGAN */}
+            <div className="text-center max-w-3xl mx-auto space-y-3 pt-4 pb-1">
+              <h1 className="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight text-[#15221B] leading-[1.08]">
+                Conectando histórias <br />
+                <span className="italic font-serif font-normal text-[#CC5833]">até o reencontro.</span>
+              </h1>
+              <p className="text-base sm:text-lg text-stone-700 font-medium max-w-xl mx-auto leading-relaxed">
+                Encontrou um pet na rua? Tire uma foto rápida. Perdeu o seu? Envie da galeria e nós cruzamos as informações.
+              </p>
             </div>
-            {/* Acesso secundário permanente — sem modal bloqueante (doc: começar agora, conta depois) */}
-            {!isLoggedIn && (
-              <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 text-sm">
-                {!isGuestMode ? (
-                  <>
-                    <button
-                      onClick={() => setShowAuth(true)}
-                      className="px-6 py-3 rounded-full bg-white border border-black/10 font-bold shadow-sm hover:shadow-md transition-all"
-                    >
-                      Entrar / Criar conta
-                    </button>
-                    <button
-                      onClick={handleGuestEntry}
-                      className="px-6 py-3 rounded-full font-bold opacity-60 hover:opacity-100 transition-all"
-                    >
-                      Continuar como convidado
-                    </button>
-                  </>
-                ) : (
-                  <p className="opacity-60 font-medium">
-                    Você está como visitante. <button onClick={() => setShowAuth(true)} className="font-bold text-[#CC5833] hover:underline">Criar conta</button> para salvar histórico e receber alertas.
-                  </p>
-                )}
+
+            {/* OS 2 FLUXOS ESSENCIAIS: HERÓI (CÂMERA) + TUTOR (GALERIA) */}
+            <HeroActionLauncher
+              onLostPet={() => openPhotoGate('lost')}
+              onFoundPet={() => openPhotoGate('found')}
+            />
+
+            {/* BARRA DE FILTROS */}
+            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white/60 backdrop-blur-md p-3.5 rounded-3xl border border-black/5 shadow-sm">
+              <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+                {[
+                  { id: 'all', label: 'Todos' },
+                  { id: 'lost', label: 'Perdidos 🔴' },
+                  { id: 'spotted', label: 'Avistados 🟠' },
+                  { id: 'rescued', label: 'Resgatados 🔵' },
+                  { id: 'reunited', label: 'Reencontrados 🎉' },
+                ].map(s => (
+                  <button
+                    key={s.id}
+                    onClick={() => setFilter(s.id)}
+                    className={`px-4 py-2.5 min-h-[44px] flex items-center justify-center rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all active:scale-95 ${
+                      filter === s.id ? 'bg-[#1C2C23] text-white shadow-md' : 'text-[#1C2C23]/70 hover:text-[#1C2C23] hover:bg-white bg-white/40'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
               </div>
-            )}
-          </header>
-        )}
 
-        {view === 'home' && <HeroesCarousel />}
-
-        {/* EXPLORAR */}
-        {view === 'explore' && !selectedPet && (
-          <div className="max-w-7xl mx-auto animate-in fade-in duration-700">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-12 gap-6">
-              <div>
-                <h2 className="text-6xl font-black tracking-tighter mb-2">Explorar</h2>
-                <p className="text-sm font-medium opacity-40 uppercase tracking-widest italic">A comunidade em ação</p>
-              </div>
-              <div className="flex flex-col items-end gap-5">
-                {/* Toggle Grid/Map */}
-                <div className="flex p-1 bg-white rounded-2xl border border-black/5 shadow-sm">
-                   <button 
-                     onClick={() => setIsMapView(false)}
-                     className={`px-4 py-2 rounded-xl flex items-center gap-2 text-[10px] font-black uppercase transition-all ${!isMapView ? 'bg-[#2E4036] text-white' : 'opacity-40 hover:opacity-100'}`}
-                   >
-                     <LayoutGrid size={14} /> Galeria
-                   </button>
-                   <button 
-                     onClick={() => setIsMapView(true)}
-                     className={`px-4 py-2 rounded-xl flex items-center gap-2 text-[10px] font-black uppercase transition-all ${isMapView ? 'bg-[#2E4036] text-white' : 'opacity-40 hover:opacity-100'}`}
-                   >
-                     <MapIcon size={14} /> Mapa
-                   </button>
-                </div>
-
-                <div className="flex flex-col items-end gap-3">
-                   <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-black/5 shadow-sm overflow-x-auto">
-                      {[
-                        { id: 'all', label: 'Tudo' },
-                        { id: 'lost', label: 'Perdidos' },
-                        { id: 'spotted', label: 'Avistados' },
-                        { id: 'rescued', label: 'Resgatados' },
-                        { id: 'reunited', label: 'Reencontrados 🎉' },
-                        { id: 'adopt', label: 'Adoção' }
-                      ].map(s => (
-                        <button key={s.id} onClick={() => setFilter(s.id)} className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest whitespace-nowrap transition-all ${filter === s.id ? 'bg-[#2E4036] text-white shadow-lg' : 'opacity-40 hover:opacity-100'}`}>
-                          {s.label}
-                        </button>
-                      ))}
-                   </div>
-                   <div className="flex gap-2">
-                     <button onClick={() => setFilterEspecie('all')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${filterEspecie === 'all' ? 'bg-[#CC5833]/10 text-[#CC5833] border border-[#CC5833]/20' : 'bg-white border border-black/10 opacity-60 hover:opacity-100'}`}>🐾 Todos</button>
-                     <button onClick={() => setFilterEspecie('cao')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${filterEspecie === 'cao' ? 'bg-[#CC5833]/10 text-[#CC5833] border border-[#CC5833]/20' : 'bg-white border border-black/10 opacity-60 hover:opacity-100'}`}>🐶 Cães</button>
-                     <button onClick={() => setFilterEspecie('gato')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${filterEspecie === 'gato' ? 'bg-[#CC5833]/10 text-[#CC5833] border border-[#CC5833]/20' : 'bg-white border border-black/10 opacity-60 hover:opacity-100'}`}>🐱 Gatos</button>
-                   </div>
-                </div>
+              <div className="flex gap-2 shrink-0">
+                <button 
+                  onClick={() => setFilterEspecie('all')} 
+                  className={`px-4 py-2.5 min-h-[44px] flex items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 ${filterEspecie === 'all' ? 'bg-[#CC5833] text-white shadow-sm' : 'bg-white/90 text-[#1C2C23] hover:bg-white border border-black/5'}`}
+                >
+                  🐾 Todos
+                </button>
+                <button 
+                  onClick={() => setFilterEspecie('cao')} 
+                  className={`px-4 py-2.5 min-h-[44px] flex items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 ${filterEspecie === 'cao' ? 'bg-[#CC5833] text-white shadow-sm' : 'bg-white/90 text-[#1C2C23] hover:bg-white border border-black/5'}`}
+                >
+                  🐶 Cães
+                </button>
+                <button 
+                  onClick={() => setFilterEspecie('gato')} 
+                  className={`px-4 py-2.5 min-h-[44px] flex items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 ${filterEspecie === 'gato' ? 'bg-[#CC5833] text-white shadow-sm' : 'bg-white/90 text-[#1C2C23] hover:bg-white border border-black/5'}`}
+                >
+                  🐱 Gatos
+                </button>
               </div>
             </div>
-            
-            {!isMapView ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+
+            {/* FEED DE PETS NA REGIÃO */}
+            <div className="space-y-5">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-[#1C2C23] flex items-center gap-2.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                  Alertas Ativos na Região
+                </h2>
+                <button 
+                  onClick={() => {
+                    setSelectedPet(pets[0] || MOCK_PETS[0]);
+                    setShowReunionMap(true);
+                  }}
+                  className="text-sm font-black text-[#CC5833] hover:underline"
+                >
+                  Abrir Mapa &gt;
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {pets
                   .filter(p => filter === 'all' || p.status === filter)
                   .filter(p => filterEspecie === 'all' || p.especie === filterEspecie)
                   .map(pet => (
-                  <div key={pet.id} onClick={() => setSelectedPet(pet)} className="group bg-white rounded-[3rem] overflow-hidden border border-black/5 cursor-pointer shadow-sm hover:shadow-2xl transition-all duration-500 hover:-translate-y-2 relative flex flex-col">
-                    
-                    {/* Pílulas de Status */}
-                    <div className="absolute top-5 left-5 z-10 flex flex-col gap-1.5 items-start">
-                      {pet.status === 'reunited' && (
-                        <span className="px-3 py-1 bg-[#10B981] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl flex items-center gap-1 animate-pulse">
-                          🎉 Reencontrado (Final Feliz)
-                        </span>
-                      )}
-                      {pet.status === 'lost' && (
-                        <span className="px-3 py-1 bg-[#EF4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
-                          Pet Perdido
-                        </span>
-                      )}
-                      {(pet.status === 'spotted' || pet.status === 'found') && (
-                        <span className="px-3 py-1 bg-[#F59E0B] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
-                          Pet Avistado
-                        </span>
-                      )}
-                      {pet.status === 'rescued' && (
-                        <span className="px-3 py-1 bg-[#0EA5E9] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
-                          Pet Resgatado (Com Herói)
-                        </span>
-                      )}
-                      {pet.status === 'adopt' && (
-                        <span className="px-3 py-1 bg-[#CC5833] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-xl">
-                          Para Adoção
-                        </span>
-                      )}
-                      
-                      {/* Selo Mágico: Sinal de Luz (Match Detectado) */}
-                      {(pet.status === 'spotted' || pet.status === 'rescued' || pet.status === 'found') && (
-                        <motion.div 
-                          animate={{ opacity: [0.5, 1, 0.5] }}
-                          transition={{ duration: 2, repeat: Infinity }}
-                          className="px-3 py-1 bg-gradient-to-r from-[#CC5833] to-[#ef4444] text-white text-[9px] font-black tracking-widest uppercase rounded-lg shadow-[0_0_20px_rgba(204,88,51,0.5)] flex items-center gap-1.5"
-                        >
-                          <Sparkles size={10} /> Sinal de Luz
-                        </motion.div>
-                      )}
-
-                      {pet.tagImg && (
-                        <span className="px-3 py-1 bg-white/95 backdrop-blur text-[#2E4036] text-[9px] font-black tracking-widest uppercase rounded-lg shadow-md border border-[#06D6A0] flex items-center gap-1">
-                          🏷️ Plaquinha
-                        </span>
-                      )}
-
-                      <span className="px-2 py-1 bg-white/95 backdrop-blur text-[#2E4036]/60 text-[8px] font-black uppercase tracking-tighter rounded-md shadow-sm border border-black/5">Há {pet.time}</span>
-                    </div>
-
-                    <div className="h-72 overflow-hidden relative">
-                      <img src={pet.img} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" alt={pet.name} />
-                      {/* Hover reveal bottom */}
-                      <div className="absolute opacity-0 group-hover:opacity-100 bottom-0 left-0 w-full p-4 bg-gradient-to-t from-black/80 to-transparent translate-y-4 group-hover:translate-y-0 transition-all duration-300">
-                        <p className="text-white text-xs font-bold flex items-center gap-1"><MapPin size={12}/> {pet.loc}</p>
-                      </div>
-                    </div>
-                    <div className="p-8 pt-6 flex-1 flex flex-col">
-                      <div className="flex items-center justify-between mb-1">
-                        <h4 className="text-2xl font-black tracking-tight text-[#2E4036]">{pet.name}</h4>
-                        <span className="text-[#CC5833] opacity-60"><PawPrint size={18} /></span>
-                      </div>
-                      <p className="text-xs font-bold uppercase tracking-wider opacity-40 mb-3">{pet.breed}</p>
-                    </div>
-                  </div>
-                ))}
+                    <RescueMissionCard
+                      key={pet.id}
+                      pet={pet}
+                      onSelect={(p) => setSelectedPet(p)}
+                      onOpenMap={(p) => {
+                        setSelectedPet(p);
+                        setShowReunionMap(true);
+                      }}
+                      onSighting={(p) => {
+                        const meuPet = pets.find(m => m.status === 'lost') || pets[0];
+                        setMatchInfo({ tutor: meuPet, encontrado: p });
+                        setShowSinalDeLuz(true);
+                      }}
+                    />
+                  ))}
               </div>
-            ) : (
-              <MapHeroCarousel
-                pets={pets
-                  .filter(p => filter === 'all' || p.status === filter)
-                  .filter(p => filterEspecie === 'all' || p.especie === filterEspecie)}
-                onPick={(pet) => { setSelectedPet(pet); setShowReunionMap(true); }}
-              />
-            )}
+            </div>
+
           </div>
         )}
 
@@ -888,8 +650,7 @@ const App: React.FC = () => {
                     {selectedPet.status === 'reunited' && <span className="px-4 py-2 bg-[#10B981] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">🎉 PET REENCONTRADO (FINAL FELIZ)</span>}
                     {selectedPet.status === 'lost' && <span className="px-4 py-2 bg-red-500 text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET PERDIDO</span>}
                     {(selectedPet.status === 'spotted' || selectedPet.status === 'found') && <span className="px-4 py-2 bg-[#F59E0B] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET AVISTADO NA RUA</span>}
-                    {selectedPet.status === 'rescued' && <span className="px-4 py-2 bg-[#0EA5E9] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET RESGATADO (COM HERÓI)</span>}
-                    {selectedPet.status === 'adopt' && <span className="px-4 py-2 bg-[#CC5833] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PARA ADOÇÃO</span>}
+                    {selectedPet.status === 'rescued' && <span className="px-4 py-2 bg-[#0EA5E9] text-white text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg">PET RESGATADO</span>}
                     {selectedPet.tagImg && <span className="px-4 py-2 bg-white/95 text-[#2E4036] text-[10px] font-black tracking-widest uppercase rounded-full shadow-lg border border-[#06D6A0]">🏷️ FOTO DA PLAQUINHA ANEXADA</span>}
                 </div>
 
@@ -970,12 +731,7 @@ const App: React.FC = () => {
                       }}
                       className="w-full py-5 rounded-[2rem] bg-[#06D6A0] text-[#2E4036] font-black text-lg shadow-xl shadow-[#06D6A0]/20 hover:scale-[1.02] transition-transform"
                     >
-                      {selectedPet.status === 'rescued' ? '🤝 Falar com o Herói (Pet Resgatado)' : '⚡ Esse pet é meu!'}
-                    </button>
-                  )}
-                  {selectedPet.status === 'adopt' && (
-                    <button className="w-full py-5 rounded-[2rem] bg-[#CC5833] text-white font-black text-lg shadow-xl shadow-[#CC5833]/20 hover:scale-[1.02] transition-transform flex items-center justify-center gap-2">
-                      <Heart fill="white" size={20} /> Quero Adotar
+                      {selectedPet.status === 'rescued' ? '🤝 Falar com quem resgatou' : '⚡ Esse pet é meu!'}
                     </button>
                   )}
                 </div>
@@ -984,206 +740,223 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* PERFIL DO USUÁRIO */}
-        {view === 'profile' && isLoggedIn && (
-          <div className="max-w-6xl mx-auto animate-in fade-in duration-500">
-            <div className="flex flex-col lg:flex-row gap-8">
-              
-              {/* Coluna Esquerda: Status do Herói */}
-              <div className="lg:w-1/3 bg-white rounded-[3rem] p-10 shadow-xl border border-black/5 h-fit relative">
-                <button 
-                   onClick={handleLogout} 
-                  className="absolute top-6 right-6 p-4 rounded-full bg-[#F2F0E9] text-[#2E4036] hover:bg-[#E8E4DD] transition-colors shadow-sm"
-                  title="Sair"
-                >
-                  <LogOut size={16} />
-                </button>
-
-                <div className="flex flex-col items-center text-center mt-4">
-                  <div className="w-32 h-32 rounded-[2rem] bg-[#2E4036] flex items-center justify-center text-white mb-6 shadow-xl shadow-[#2E4036]/20 overflow-hidden">
-                    {currentUser.avatar_url ? (
-                      <img src={currentUser.avatar_url} className="w-full h-full object-cover" alt="" />
-                    ) : (
-                      <User size={50} />
-                    )}
-                  </div>
-                  <h2 className="text-3xl font-black mb-2 tracking-tight text-[#1A1A1A]">{currentUser.full_name}</h2>
-                  <p className="text-xs font-bold opacity-40 uppercase tracking-widest mb-8">Membro desde 2024</p>
-                  
-                  <div className="w-full space-y-3 mb-8">
-                    <div className="flex justify-between items-center p-5 bg-[#F2F0E9] rounded-2xl">
-                      <span className="text-xs font-bold uppercase tracking-widest flex items-center gap-2"><Award size={16} className="text-[#CC5833]" /> Nível</span>
-                      <span className="font-black text-[#2E4036]">{Math.floor(currentUser.points / 200) + 1}</span>
-                    </div>
-                    <div className="flex justify-between items-center p-5 bg-[#F2F0E9] rounded-2xl">
-                      <span className="text-xs font-bold uppercase tracking-widest flex items-center gap-2"><PawPrint size={16} className="text-[#CC5833]" /> Pontos</span>
-                      <span className="font-black text-[#2E4036]">{currentUser.points}</span>
-                    </div>
-                    <div className="flex justify-between items-center p-5 bg-[#F2F0E9] rounded-2xl">
-                      <span className="text-xs font-bold uppercase tracking-widest flex items-center gap-2"><Heart size={16} className="text-[#CC5833]" /> Ajudou</span>
-                      <span className="font-black text-[#2E4036]">3 Famílias</span>
-                    </div>
-                  </div>
+        {/* MEUS ALERTAS & MATCHES (FUNCIONA COM OU SEM LOGIN) */}
+        {view === 'alerts' && !selectedPet && (
+          <div className="max-w-4xl mx-auto animate-in fade-in duration-500 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 bg-white rounded-[2rem] p-6 shadow-sm border border-black/5">
+              <div>
+                <h2 className="text-2xl font-black text-[#2E4036]">Meus Alertas & Cruzamentos</h2>
+                <p className="text-xs font-medium text-stone-500 mt-1">
+                  Acompanhe os pets perdidos publicados neste aparelho e possíveis matches na região.
+                </p>
+              </div>
+              {currentUser ? (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-[#2E4036] flex items-center gap-1.5 bg-[#F2F0E9] px-3 py-2 rounded-full">
+                    <User size={14} /> {currentUser.full_name}
+                  </span>
+                  <button
+                    onClick={handleLogout}
+                    className="p-2.5 rounded-full bg-[#F2F0E9] text-[#2E4036] hover:bg-red-50 hover:text-red-600 transition-colors"
+                    title="Sair"
+                  >
+                    <LogOut size={16} />
+                  </button>
                 </div>
+              ) : (
+                <button
+                  onClick={() => setShowAuth(true)}
+                  className="px-4 py-2.5 rounded-full bg-[#F2F0E9] text-[#2E4036] text-xs font-bold hover:bg-[#E8E4DD] transition-colors"
+                >
+                  Entrar / Sincronizar conta
+                </button>
+              )}
+            </div>
+
+            <div className="bg-white rounded-[2.5rem] p-6 sm:p-8 shadow-xl border border-black/5 space-y-8">
+              <div>
+                <h3 className="text-lg font-black text-[#2E4036] mb-4">Meus Pets Perdidos (Tutor)</h3>
+                {myLostPets.length === 0 ? (
+                  <div className="text-center py-6 bg-[#F2F0E9]/60 rounded-3xl px-4">
+                    <p className="font-bold text-sm text-[#2E4036] mb-1">Nenhum pet perdido publicado neste aparelho</p>
+                    <p className="text-xs text-stone-500 mb-4">
+                      Envie fotos da galeria para ativar o cruzamento automático com avistamentos.
+                    </p>
+                    <button
+                      onClick={() => openPhotoGate('lost')}
+                      className="px-5 py-3 rounded-full bg-[#2E4036] text-white font-bold text-xs shadow-md hover:scale-105 transition-transform"
+                    >
+                      Publicar Perdi meu Pet
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {myLostPets.map((mine) => {
+                      const candidates = pets.filter(
+                        (p) =>
+                          ['spotted', 'rescued', 'found'].includes(p.status) &&
+                          !dismissed.includes(`${mine.id}:${p.id}`) &&
+                          isPotentialMatch(mine, p)
+                      );
+                      return (
+                        <div key={mine.id} className="border border-black/10 rounded-3xl p-5 sm:p-6 shadow-sm">
+                          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+                            <div className="flex items-center gap-4 text-center md:text-left">
+                              <img src={mine.img} className="w-20 h-20 rounded-2xl object-cover" alt={mine.name} />
+                              <div>
+                                <span className="px-3 py-1 bg-red-500 text-white rounded-full text-[10px] font-black uppercase tracking-widest mb-1.5 inline-block">
+                                  Meu Pet Perdido
+                                </span>
+                                <h4 className="text-xl font-black text-[#1A1A1A]">{mine.name}</h4>
+                                <p className="text-xs text-stone-500 font-bold uppercase mt-0.5">{mine.loc}</p>
+                              </div>
+                            </div>
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await PetService.markReunited(String(mine.id));
+                                  await loadPets();
+                                  addNotification({
+                                    title: 'Final Feliz! 🎉',
+                                    message: `${mine.name} foi marcado como reencontrado!`,
+                                    type: 'success'
+                                  });
+                                } catch {
+                                  addNotification({ title: 'Erro', message: 'Não foi possível atualizar agora.', type: 'info' });
+                                }
+                              }}
+                              className="px-5 py-3.5 rounded-full bg-[#10B981] text-white font-bold text-xs shadow-lg shadow-[#10B981]/20 hover:scale-105 transition-transform flex items-center gap-2"
+                            >
+                              <CheckCircle2 size={16} /> Reencontrei meu Pet 🎉
+                            </button>
+                          </div>
+
+                          {candidates.length > 0 ? (
+                            <div className="mt-5 pt-5 border-t border-black/5">
+                              <p className="text-xs font-black uppercase tracking-widest text-[#CC5833] mb-3">
+                                ⚡ {candidates.length} {candidates.length === 1 ? 'possível correspondência' : 'possíveis correspondências'} — é ele?
+                              </p>
+                              <div className="space-y-3">
+                                {candidates.map((c) => (
+                                  <div key={c.id} className="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#F2F0E9] p-3.5 rounded-2xl">
+                                    <div className="flex items-center gap-3 flex-1">
+                                      <img src={c.img} className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow" alt={c.name} />
+                                      <div>
+                                        <p className="text-sm font-black text-[#2E4036]">{c.name}</p>
+                                        <p className="text-xs text-stone-600 font-bold">{c.breed || 'Raça não identificada'} • {kmBetween(mine, c).toFixed(1)} km de você</p>
+                                        <p className="text-xs text-stone-500">{c.loc}</p>
+                                      </div>
+                                    </div>
+                                    <div className="flex gap-2">
+                                      <button
+                                        onClick={() => dismissMatch(mine.id, c.id)}
+                                        className="px-4 py-2.5 rounded-full bg-white text-xs font-bold text-stone-600 hover:text-black border border-black/10 transition-all"
+                                      >
+                                        Não é ele
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          setSelectedPet(c);
+                                          setMatchInfo({ tutor: mine, encontrado: c });
+                                          setShowReunionMap(true);
+                                          addNotification({ title: 'Chat & Mapa abertos! 🗺️', message: `Converse de forma anônima para confirmar ${c.name}.`, type: 'success' });
+                                        }}
+                                        className="px-4 py-2.5 rounded-full bg-[#2E4036] text-white text-xs font-black shadow-lg hover:scale-105 transition-all"
+                                      >
+                                        Abrir Chat Seguro & Mapa →
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="mt-4 text-xs font-bold text-stone-400">
+                              Buscando continuamente — nenhum avistamento compatível na região por enquanto.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Coluna Direita: Dashboard */}
-              <div className="lg:w-2/3 bg-white rounded-[3rem] shadow-xl border border-black/5 overflow-hidden flex flex-col">
-                {/* Abas */}
-                <div className="flex border-b border-black/5 p-4 gap-2 bg-[#F2F0E9]/50">
-                  <button onClick={() => setProfileTab('alertas')} className={`flex-1 py-4 rounded-2xl text-xs font-black uppercase tracking-widest transition-all ${profileTab === 'alertas' ? 'bg-white shadow-sm text-[#CC5833]' : 'text-[#1A1A1A]/40 hover:bg-white/50'}`}>Meus Alertas</button>
-                  <button onClick={() => setProfileTab('radar')} className={`flex-1 py-4 rounded-2xl text-xs font-black uppercase tracking-widest transition-all ${profileTab === 'radar' ? 'bg-white shadow-sm text-[#CC5833]' : 'text-[#1A1A1A]/40 hover:bg-white/50'}`}>Meu Radar</button>
-                  <button onClick={() => setProfileTab('historico')} className={`flex-1 py-4 rounded-2xl text-xs font-black uppercase tracking-widest transition-all ${profileTab === 'historico' ? 'bg-white shadow-sm text-[#CC5833]' : 'text-[#1A1A1A]/40 hover:bg-white/50'}`}>Histórico</button>
-                </div>
-
-                {/* Conteúdo das Abas */}
-                <div className="p-10 flex-1 bg-white">
-                  
-                  {/* ALERTAS — meus perdidos + possíveis reencontros do herói */}
-                  {profileTab === 'alertas' && (
-                    <div className="animate-in fade-in duration-500">
-                      <h3 className="text-2xl font-black mb-6 text-[#2E4036]">Pets Cadastrados por Mim</h3>
-                      {(() => {
-                        const myLost = pets.filter((p) => p.status === 'lost' && getMyPetIds().includes(String(p.id)));
-                        if (myLost.length === 0) {
-                          return (
-                            <div className="text-center py-8">
-                              <div className="text-5xl mb-4">🐾</div>
-                              <p className="font-bold text-[#2E4036] mb-2">Nenhum pet perdido cadastrado aqui</p>
-                              <p className="text-xs opacity-50 mb-6">Cadastre e receba alertas automáticos de avistamentos.</p>
-                              <button onClick={() => openPhotoGate('lost')} className="px-6 py-3 rounded-full bg-[#CC5833] text-white font-bold text-xs shadow-lg">
-                                Cadastrar Perdi meu Pet
-                              </button>
+              {/* VISÃO DO HERÓI: AVISTAMENTOS POSTADOS POR MIM */}
+              <div className="pt-6 border-t border-black/5">
+                <h3 className="text-lg font-black text-[#CC5833] mb-4">Meus Avistamentos (Herói)</h3>
+                {myFoundPets.length === 0 ? (
+                  <div className="text-center py-6 bg-[#F2F0E9]/60 rounded-3xl px-4">
+                    <p className="font-bold text-sm text-[#2E4036] mb-1">Você ainda não postou nenhum avistamento</p>
+                    <p className="text-xs text-stone-500 mb-4">
+                      Ao encontrar um pet na rua, tire uma foto rápida. Se um tutor aparecer depois, o match aparece aqui.
+                    </p>
+                    <button
+                      onClick={() => openPhotoGate('found')}
+                      className="px-5 py-3 rounded-full bg-[#CC5833] text-white font-bold text-xs shadow-md hover:scale-105 transition-transform"
+                    >
+                      Encontrei um Pet (Tirar Foto)
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {myFoundPets.map((mine) => {
+                      const lostMatches = pets.filter(
+                        (p) =>
+                          p.status === 'lost' &&
+                          !dismissed.includes(`${p.id}:${mine.id}`) &&
+                          isPotentialMatch(p, mine)
+                      );
+                      return (
+                        <div key={mine.id} className="border border-black/10 rounded-3xl p-5 sm:p-6 shadow-sm">
+                          <div className="flex items-center gap-4">
+                            <img src={mine.img} className="w-16 h-16 rounded-2xl object-cover" alt={mine.name} />
+                            <div>
+                              <span className="px-3 py-1 bg-amber-500 text-white rounded-full text-[10px] font-black uppercase tracking-widest mb-1 inline-block">
+                                Meu Avistamento
+                              </span>
+                              <h4 className="text-lg font-black text-[#1A1A1A]">{mine.name}</h4>
+                              <p className="text-xs text-stone-500 font-bold uppercase">{mine.loc}</p>
                             </div>
-                          );
-                        }
-                        return (
-                          <div className="space-y-6">
-                            {myLost.map((mine) => {
-                              const candidates = pets.filter(
-                                (p) =>
-                                  ['spotted', 'rescued', 'found'].includes(p.status) &&
-                                  !dismissed.includes(`${mine.id}:${p.id}`) &&
-                                  isPotentialMatch(mine, p)
-                              );
-                              return (
-                                <div key={mine.id} className="border border-black/5 rounded-3xl p-6 shadow-sm gap-4">
-                                  <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                                    <div className="flex items-center gap-6 text-center md:text-left">
-                                      <img src={mine.img} className="w-20 h-20 rounded-2xl object-cover" alt={mine.name} />
-                                      <div>
-                                        <span className="px-3 py-1 bg-red-500 text-white rounded-full text-[9px] font-black uppercase tracking-widest mb-2 inline-block">Meu Pet Perdido</span>
-                                        <h4 className="text-xl font-bold">{mine.name}</h4>
-                                        <p className="text-xs opacity-50 font-bold uppercase mt-1">{mine.loc}</p>
-                                      </div>
-                                    </div>
-                                    <button className="px-6 py-4 rounded-full bg-[#06D6A0] text-[#2E4036] font-bold text-xs shadow-lg shadow-[#06D6A0]/20 hover:scale-105 transition-transform flex items-center gap-2">
-                                      <CheckCircle2 size={16} /> Marcar como Reencontrado
-                                    </button>
-                                  </div>
-
-                                  {candidates.length > 0 ? (
-                                    <div className="mt-5 pt-5 border-t border-black/5">
-                                      <p className="text-[11px] font-black uppercase tracking-widest text-[#CC5833] mb-3">
-                                        ⚡ {candidates.length} {candidates.length === 1 ? 'possível reencontro' : 'possíveis reencontros'} — é ele?
-                                      </p>
-                                      <div className="space-y-3">
-                                        {candidates.map((c) => (
-                                          <div key={c.id} className="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#F2F0E9] p-3 rounded-2xl">
-                                            <div className="flex items-center gap-3 flex-1">
-                                              <img src={c.img} className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow" alt={c.name} />
-                                              <div>
-                                                <p className="text-sm font-black text-[#2E4036]">Foto do herói • {c.name}</p>
-                                                <p className="text-[11px] opacity-60 font-bold">{c.breed || 'Raça não identificada'} • {kmBetween(mine, c).toFixed(1)} km de você</p>
-                                                <p className="text-[11px] opacity-50">{c.loc}</p>
-                                              </div>
-                                            </div>
-                                            <div className="flex gap-2">
-                                              <button
-                                                onClick={() => dismissMatch(mine.id, c.id)}
-                                                className="px-4 py-2.5 rounded-full bg-white text-xs font-bold opacity-60 hover:opacity-100 border border-black/10 transition-all"
-                                              >
-                                                Não é ele
-                                              </button>
-                                              <button
-                                                onClick={() => {
-                                                  setSelectedPet(c);
-                                                  setMatchInfo({ tutor: mine, encontrado: c });
-                                                  setShowReunionMap(true);
-                                                  addNotification({ title: 'Rota gerada! 🗺️', message: `Traçando o caminho até ${c.name}. Boa sorte!`, type: 'success' });
-                                                }}
-                                                className="px-4 py-2.5 rounded-full bg-[#2E4036] text-white text-xs font-black shadow-lg hover:scale-105 transition-all"
-                                              >
-                                                É ele! Vamos lá →
-                                              </button>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <p className="mt-4 text-[11px] font-bold opacity-40 uppercase tracking-widest">
-                                      Radar de olho — nenhum avistamento compatível por enquanto.
-                                    </p>
-                                  )}
-                                </div>
-                              );
-                            })}
                           </div>
-                        );
-                      })()}
-                    </div>
-                  )}
 
-                  {/* RADAR */}
-                  {profileTab === 'radar' && (
-                    <div className="animate-in fade-in duration-500">
-                      <div className="flex justify-between items-end mb-6">
-                        <h3 className="text-2xl font-black text-[#2E4036]">Radar de Adoção</h3>
-                        <span className="px-4 py-1.5 bg-[#06D6A0]/20 text-[#2E4036] rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-[#06D6A0] animate-pulse"></span> Radar Ativo
-                        </span>
-                      </div>
-                      
-                      <div className="bg-[#F2F0E9] rounded-3xl p-8 mb-6">
-                        <p className="text-sm font-bold opacity-60 mb-4 uppercase tracking-widest">Buscando por:</p>
-                        <div className="flex flex-wrap gap-4">
-                          <span className="px-5 py-2.5 bg-white rounded-xl text-sm font-bold shadow-sm">Espécie: <span className="text-[#CC5833]">Cachorro</span></span>
-                          <span className="px-5 py-2.5 bg-white rounded-xl text-sm font-bold shadow-sm">Porte: <span className="text-[#CC5833]">Pequeno</span></span>
+                          {lostMatches.length > 0 ? (
+                            <div className="mt-4 pt-4 border-t border-black/5 space-y-3">
+                              <p className="text-xs font-black uppercase tracking-widest text-[#2E4036]">
+                                ⚡ {lostMatches.length} {lostMatches.length === 1 ? 'tutor procurando' : 'tutores procurando'} pet parecido!
+                              </p>
+                              {lostMatches.map((tutorPet) => (
+                                <div key={tutorPet.id} className="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#F2F0E9] p-3.5 rounded-2xl">
+                                  <div className="flex items-center gap-3 flex-1">
+                                    <img src={tutorPet.img} className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow" alt={tutorPet.name} />
+                                    <div>
+                                      <p className="text-sm font-black text-[#2E4036]">{tutorPet.name}</p>
+                                      <p className="text-xs text-stone-600 font-bold">{tutorPet.breed || 'Raça não identificada'} • {kmBetween(tutorPet, mine).toFixed(1)} km</p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    onClick={() => {
+                                      setSelectedPet(tutorPet);
+                                      setMatchInfo({ tutor: tutorPet, encontrado: mine });
+                                      setShowReunionMap(true);
+                                    }}
+                                    className="px-4 py-2.5 rounded-full bg-[#CC5833] text-white text-xs font-black shadow-lg hover:scale-105 transition-all"
+                                  >
+                                    Abrir Chat Seguro & Mapa →
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="mt-3 text-xs font-bold text-stone-400">
+                              Nenhum tutor compatível encontrado ainda — avisaremos se alguém procurar.
+                            </p>
+                          )}
                         </div>
-                      </div>
-                      <p className="text-xs font-medium opacity-40 text-center leading-relaxed max-w-sm mx-auto">
-                        Avisaremos no seu celular ou e-mail assim que um pet com estas características entrar para adoção.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* HISTORICO */}
-                  {profileTab === 'historico' && (
-                    <div className="animate-in fade-in duration-500">
-                      <h3 className="text-2xl font-black mb-6 text-[#2E4036]">Seu Legado de Herói</h3>
-                      <div className="space-y-4">
-                        <div className="flex gap-4 items-center p-5 rounded-2xl bg-white border border-black/5 shadow-sm">
-                           <div className="w-12 h-12 rounded-xl bg-[#06D6A0]/20 flex items-center justify-center text-[#2E4036]"><CheckCircle2 size={20} /></div>
-                           <div>
-                             <p className="text-sm font-bold text-[#1A1A1A]">Você resgatou a Luna (Gato Siamês)</p>
-                             <p className="text-[10px] uppercase opacity-50 font-bold mt-1 text-[#2E4036]">Há 1 mês</p>
-                           </div>
-                           <span className="ml-auto text-xs font-black text-[#CC5833] bg-[#CC5833]/10 px-3 py-1 rounded-full">+300 pts</span>
-                        </div>
-                        <div className="flex gap-4 items-center p-5 rounded-2xl bg-white border border-black/5 shadow-sm">
-                           <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600"><Share2 size={20} /></div>
-                           <div>
-                             <p className="text-sm font-bold text-[#1A1A1A]">Compartilhou o poster do Milo</p>
-                             <p className="text-[10px] uppercase opacity-50 font-bold mt-1 text-[#2E4036]">Há 2 meses</p>
-                           </div>
-                           <span className="ml-auto text-xs font-black text-[#CC5833] bg-[#CC5833]/10 px-3 py-1 rounded-full">+50 pts</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1192,6 +965,27 @@ const App: React.FC = () => {
 
 
       </main>
+
+      {/* BARRA DE NAVEGAÇÃO INFERIOR */}
+      <GameDockNav
+        currentTab={showReunionMap ? 'map' : view === 'alerts' ? 'alerts' : 'home'}
+        alertsBadgeCount={alertsBadgeCount}
+        onSelectTab={(tab) => {
+          if (tab === 'home') {
+            setView('home');
+            setSelectedPet(null);
+            setShowReunionMap(false);
+          } else if (tab === 'map') {
+            setSelectedPet(pets[0] || MOCK_PETS[0]);
+            setShowReunionMap(true);
+          } else if (tab === 'alerts') {
+            setSelectedPet(null);
+            setShowReunionMap(false);
+            setView('alerts');
+          }
+        }}
+        onQuickCamera={() => openPhotoGate('found')}
+      />
 
       <footer className="py-20 text-center opacity-20 text-[10px] font-bold uppercase tracking-[0.5em]">
         Patas em Casa — O Reencontro começa aqui.

@@ -1,9 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Camera, Share2, X, Loader2, Sparkles, CheckCircle2, ArrowRight, Zap } from 'lucide-react';
+import { Camera, ImagePlus, X, Loader2, Sparkles, CheckCircle2, ArrowRight, Zap } from 'lucide-react';
 import type { AiPrefill } from '../lib/petAiPrefill';
 
-export type PhotoGateFlow = 'found' | 'lost' | 'adopt';
+export type PhotoGateFlow = 'found' | 'lost';
 
 export interface PhotoGateResult {
   photos: File[];
@@ -23,9 +23,8 @@ interface PhotoFirstGateProps {
 }
 
 const TITLES: Record<PhotoGateFlow, { title: string; sub: string; accent: string }> = {
-  found: { title: 'Encontrei um Pet', sub: 'Tire ou escolha a foto primeiro — a IA já prepara o formulário.', accent: '#06D6A0' },
-  lost: { title: 'Perdi meu Pet', sub: 'Comece pela foto — agilizamos o alerta de busca.', accent: '#CC5833' },
-  adopt: { title: 'Doar um Pet', sub: 'Comece pela foto — criamos o perfil mais rápido.', accent: '#CC5833' },
+  found: { title: 'Encontrei um Pet', sub: 'Tire uma foto rápida — a IA identifica e já busca o tutor.', accent: '#CC5833' },
+  lost: { title: 'Perdi meu Pet', sub: 'Escolha fotos da galeria — cruzamos com pets avistados na região.', accent: '#2E4036' },
 };
 
 export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
@@ -65,7 +64,8 @@ export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
         initial={{ y: '40%', opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: '40%', opacity: 0 }}
-        className="relative w-full max-w-md bg-white rounded-[2.5rem] p-8 shadow-2xl max-h-[90vh] overflow-y-auto"
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="relative w-full max-w-md bg-white rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 sm:p-8 shadow-2xl max-h-[90vh] overflow-y-auto"
       >
         {isAnalyzing ? (
           <div className="flex flex-col items-center py-4 text-center">
@@ -102,23 +102,47 @@ export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
                 {ai?.source === 'fallback' && <p className="text-[10px] opacity-50 mt-1">Sugestão inicial — confirme no próximo passo.</p>}
               </div>
             </div>
-            <button
-              onClick={onQuickPublish}
-              disabled={isPublishing}
-              className="w-full py-4 rounded-full text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 mb-3"
-              style={{ backgroundColor: cfg.accent }}
-            >
-              {isPublishing ? <Loader2 size={18} className="animate-spin" /> : <Zap size={18} />}
-              {isPublishing ? 'Publicando...' : 'Publicar rápido'}
-            </button>
-            <button
-              onClick={onCompleteDetails}
-              disabled={isPublishing}
-              className="w-full py-4 rounded-full font-black text-sm bg-[#F2F0E9] flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              Completar detalhes <ArrowRight size={16} />
-            </button>
-            <p className="text-[11px] opacity-50 text-center mt-3">Publicar rápido cria o avistamento só com foto + localização. Você completa o resto depois.</p>
+            {flow === 'found' ? (
+              <>
+                <button
+                  onClick={onQuickPublish}
+                  disabled={isPublishing}
+                  className="w-full py-4 rounded-full text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 mb-3"
+                  style={{ backgroundColor: cfg.accent }}
+                >
+                  {isPublishing ? <Loader2 size={18} className="animate-spin" /> : <Zap size={18} />}
+                  {isPublishing ? 'Publicando...' : 'Publicar agora (1 toque)'}
+                </button>
+                <button
+                  onClick={onCompleteDetails}
+                  disabled={isPublishing}
+                  className="w-full py-4 rounded-full font-black text-sm bg-[#F2F0E9] flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  Adicionar detalhes (coleira, local) <ArrowRight size={16} />
+                </button>
+                <p className="text-[11px] opacity-50 text-center mt-3">Publicar agora já envia foto + GPS e verifica se alguém está procurando.</p>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={onCompleteDetails}
+                  disabled={isPublishing}
+                  className="w-full py-4 rounded-full text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 mb-3"
+                  style={{ backgroundColor: cfg.accent }}
+                >
+                  Informar nome e contato <ArrowRight size={16} />
+                </button>
+                <button
+                  onClick={onQuickPublish}
+                  disabled={isPublishing}
+                  className="w-full py-4 rounded-full font-black text-sm bg-[#F2F0E9] flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {isPublishing ? <Loader2 size={18} className="animate-spin" /> : <Zap size={18} />}
+                  {isPublishing ? 'Publicando...' : 'Publicar só com a foto'}
+                </button>
+                <p className="text-[11px] opacity-50 text-center mt-3">Ao publicar, já cruzamos com pets avistados ou resgatados na sua região.</p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -126,23 +150,42 @@ export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
               <X size={16} />
             </button>
             <span className="inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-3" style={{ backgroundColor: `${cfg.accent}15`, color: cfg.accent }}>
-              Passo 1 de 2 — Foto
+              {flow === 'found' ? 'Visão do Herói — Foto Rápida' : 'Visão do Tutor — Galeria'}
             </span>
             <h3 className="text-2xl font-black tracking-tight mb-1">{cfg.title}</h3>
             <p className="text-sm opacity-60 mb-6">{cfg.sub}</p>
             <div className="grid grid-cols-2 gap-4">
-              <button onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] active:scale-95 transition-all">
-                <div className="w-12 h-12 rounded-full text-white flex items-center justify-center" style={{ backgroundColor: cfg.accent }}>
-                  <Camera size={24} />
-                </div>
-                <span className="text-sm font-bold">Tirar Foto</span>
-              </button>
-              <button onClick={() => galleryRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] active:scale-95 transition-all">
-                <div className="w-12 h-12 rounded-full bg-[#2E4036] text-white flex items-center justify-center">
-                  <Share2 size={24} className="rotate-90" />
-                </div>
-                <span className="text-sm font-bold">Galeria</span>
-              </button>
+              {flow === 'found' ? (
+                <>
+                  <button onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] border-2 border-[#CC5833]/30 active:scale-95 transition-all">
+                    <div className="w-12 h-12 rounded-full text-white flex items-center justify-center" style={{ backgroundColor: cfg.accent }}>
+                      <Camera size={24} />
+                    </div>
+                    <span className="text-sm font-black">Tirar Foto</span>
+                  </button>
+                  <button onClick={() => galleryRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] active:scale-95 transition-all">
+                    <div className="w-12 h-12 rounded-full bg-[#2E4036] text-white flex items-center justify-center">
+                      <ImagePlus size={24} />
+                    </div>
+                    <span className="text-sm font-bold">Galeria</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => galleryRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] border-2 border-[#2E4036]/30 active:scale-95 transition-all">
+                    <div className="w-12 h-12 rounded-full bg-[#2E4036] text-white flex items-center justify-center">
+                      <ImagePlus size={24} />
+                    </div>
+                    <span className="text-sm font-black">Da Galeria</span>
+                  </button>
+                  <button onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-3 p-6 rounded-3xl bg-[#F2F0E9] active:scale-95 transition-all">
+                    <div className="w-12 h-12 rounded-full bg-[#CC5833] text-white flex items-center justify-center">
+                      <Camera size={24} />
+                    </div>
+                    <span className="text-sm font-bold">Tirar Foto</span>
+                  </button>
+                </>
+              )}
             </div>
             <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={handle} className="hidden" />
             <input ref={galleryRef} type="file" accept="image/*" multiple onChange={handle} className="hidden" />

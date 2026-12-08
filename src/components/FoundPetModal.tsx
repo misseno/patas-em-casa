@@ -727,30 +727,41 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId, initialPhoto
     } else { setStep(step + 1); }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-8">
-      <div className="absolute inset-0 bg-[#2E4036]/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-[2.5rem] shadow-2xl" style={{ animation: 'slideUp 0.4s cubic-bezier(0.16,1,0.3,1)' }}>
-        <style>{`
-          @keyframes scan {
-            0% { top: 0; }
-            50% { top: 100%; }
-            100% { top: 0; }
-          }
-        `}</style>
-        <div className="p-8 pb-4 sticky top-0 bg-white/95 backdrop-blur z-10 border-b border-black/5 flex items-center justify-between">
-           <h2 className="text-xl font-black">{STEP_TITLES[step]}</h2>
-           <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><X size={16} /></button>
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[250] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+            className="fixed inset-0 bg-black/60 backdrop-blur-md" 
+            onClick={onClose} 
+          />
+          <motion.div 
+            initial={{ opacity: 0, y: 60, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 50, scale: 0.96 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl z-10"
+          >
+            {/* Alça tátil mobile */}
+            <div className="sm:hidden w-12 h-1.5 bg-black/15 rounded-full mx-auto my-3" />
+
+            <div className="px-6 sm:px-8 py-4 sticky top-0 bg-white/95 backdrop-blur z-10 border-b border-black/5 flex items-center justify-between">
+              <h2 className="text-xl sm:text-2xl font-black text-[#1E2E25] tracking-tight">{STEP_TITLES[step]}</h2>
+              <button onClick={onClose} className="w-10 h-10 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center transition active:scale-90"><X size={18} /></button>
+            </div>
+            <div className="p-6 sm:p-8">
+              {step < 2 && <StepBar step={step} total={2} />}
+              {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} aiPrefilled={aiPrefilled} />}
+              {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} isSubmitting={isSubmitting} />}
+              {step === 2 && <Step3 onClose={onClose} matches={matches} />}
+            </div>
+          </motion.div>
         </div>
-        <div className="p-8">
-          {step < 2 && <StepBar step={step} total={2} />}
-          {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} aiPrefilled={aiPrefilled} />}
-          {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} isSubmitting={isSubmitting} />}
-          {step === 2 && <Step3 onClose={onClose} matches={matches} />}
-        </div>
-      </div>
-    </div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -8,44 +8,78 @@ import {
   CornerUpRight, 
   MessageCircle, 
   X, 
-  CheckCircle2,
-  Clock,
-  ShieldCheck,
-  Phone,
-  ChevronLeft,
-  ChevronRight,
-  User
+  CheckCircle2, 
+  Clock, 
+  ShieldCheck, 
+  Phone, 
+  User, 
+  ArrowLeft,
+  Sparkles,
+  Send,
+  Car,
+  Footprints,
+  Compass,
+  MapPin
 } from 'lucide-react';
 
-import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { SecureMatchChat } from './SecureMatchChat';
+import type { ChatRole } from '../lib/ChatService';
 
 interface ReunionMapProps {
   pet: {
-    id: number;
+    id: number | string;
     name: string;
     img: string;
     loc: string;
     status: string;
-    location: {
+    breed?: string;
+    location?: {
       lat: number;
       lng: number;
     };
   };
+  allNearbyPets?: any[];
+  matchKey?: string;
+  chatRole?: ChatRole;
+  userDisplayName?: string;
   onClose: () => void;
+  onSelectOtherPet?: (pet: any) => void;
 }
 
-export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
+// Enquadrador automático de câmera (Padrão Apple Maps)
+const MapBoundsHandler: React.FC<{ userPos: [number, number] | null; petPos: [number, number] }> = ({ userPos, petPos }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (userPos && petPos) {
+      try {
+        const bounds = L.latLngBounds([userPos, petPos]);
+        map.fitBounds(bounds, { padding: [70, 70], maxZoom: 16 });
+      } catch { /* noop */ }
+    }
+  }, [userPos, petPos, map]);
+  return null;
+};
+
+export const ReunionMap: React.FC<ReunionMapProps> = ({ 
+  pet, 
+  allNearbyPets = [],
+  matchKey,
+  chatRole,
+  userDisplayName,
+  onClose,
+  onSelectOtherPet
+}) => {
   const [showPath, setShowPath] = useState(false);
   const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
-  const [hearts, setHearts] = useState<{ id: number; x: number; size: number }[]>([]);
-  const [communityCount, setCommunityCount] = useState(124);
-  const [messages, setMessages] = useState<string[]>([]);
-  // Gaveta mobile: recolhida mostra o mapa + ações; expandida mostra a conversa.
+  const [hearts, setHearts] = useState<{ id: number; x: number; size: number; emoji?: string }[]>([]);
+  const [communityCount, setCommunityCount] = useState(142);
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [travelMode, setTravelMode] = useState<'driving' | 'walking'>('driving');
 
-  // Coordenadas dinâmicas (pet pode estar sem GPS: lat/lng 0 = oceano — nunca centralizar nele)
+  // Coordenadas dinâmicas
   const [userPos, setUserPos] = useState<[number, number] | null>(null);
   const petLat = Number(pet.location?.lat) || 0;
   const petLng = Number(pet.location?.lng) || 0;
@@ -59,12 +93,12 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
   useEffect(() => {
     navigator.geolocation.getCurrentPosition(
       (pos) => setUserPos([pos.coords.latitude, pos.coords.longitude]),
-      // Sem GPS do usuário: usa SP como base (nunca o ponto do pet, que pode ser 0,0)
-      () => setUserPos([-23.5505, -46.6333])
+      () => setUserPos([-23.5505, -46.6333]),
+      { enableHighAccuracy: true, timeout: 8000 }
     );
   }, []);
 
-  // Distância real (Haversine) — adeus 2.4km/8min fixos.
+  // Distância real (Haversine)
   const distKm = useMemo(() => {
     if (!userPos || !hasPetLocation) return null;
     const toRad = (d: number) => (d * Math.PI) / 180;
@@ -76,10 +110,21 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
       Math.cos(toRad(userPos[0])) * Math.cos(toRad(petPos[0])) * Math.sin(dLng / 2) ** 2;
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }, [userPos, petPos, hasPetLocation]);
-  const etaMin = distKm == null ? null : Math.max(1, Math.round((distKm / 25) * 60));
+
+  // Formatação amigável para qualquer usuário
+  const formattedDistance = useMemo(() => {
+    if (distKm === null) return 'Calculando...';
+    if (distKm < 1) {
+      return `${Math.max(50, Math.round(distKm * 1000))} metros`;
+    }
+    return `${distKm.toFixed(1)} km`;
+  }, [distKm]);
+
+  const speedKmh = travelMode === 'driving' ? 28 : 5;
+  const etaMin = distKm == null ? null : Math.max(1, Math.round((distKm / speedKmh) * 60));
   const missionPct = distKm == null ? 40 : Math.min(99, Math.max(5, Math.round(100 - distKm * 8)));
 
-  // Torcida: base estável por pet + apoios deste dispositivo.
+  // Torcida e mensagens
   const cheerKey = `patas_cheer_${pet.id}`;
   const [cheerCount, setCheerCount] = useState(() => {
     try {
@@ -88,75 +133,40 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
     } catch { /* noop */ }
     return 0;
   });
-  const baseFans = useMemo(() => {
-    const s = String(pet.id);
-    let h = 0;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
-    return 96 + (h % 48);
-  }, [pet.id]);
-  useEffect(() => {
-    setCommunityCount(baseFans + cheerCount);
-  }, [baseFans, cheerCount]);
 
-  const pushMessage = (text: string) => {
-    setMessages((prev) => [text, ...prev.slice(0, 3)]);
-  };
+  useEffect(() => {
+    setCommunityCount(142 + cheerCount);
+  }, [cheerCount]);
+
   const sendCheer = (emoji: string, label: string) => {
     const next = cheerCount + 1;
     setCheerCount(next);
     try {
       localStorage.setItem(cheerKey, JSON.stringify({ count: next }));
     } catch { /* noop */ }
-    pushMessage(`${emoji} ${label}`);
     setHearts((prev) => [
       ...prev.slice(-20),
-      { id: Date.now(), x: 20 + Math.random() * 60, size: 26 + Math.random() * 18 },
+      { id: Date.now(), x: 20 + Math.random() * 60, size: 28 + Math.random() * 16, emoji },
     ]);
   };
 
-  // Sheet "Falar sobre este avistamento" + templates rápidos.
-  const [showContact, setShowContact] = useState(false);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const sightingText = `🐾 Avistamento no Patas em Casa: ${pet.name} visto em ${pet.loc}. Ajude a compartilhar!`;
-  const quickTemplates = [
-    '🏃 Estou a caminho!',
-    '🙏 Segure ele aí, por favor!',
-    '❤️ É o meu pet! Obrigado!',
-  ];
-  const copyText = async (text: string, idx: number) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch { /* clipboard indisponível */ }
-    setCopiedIdx(idx);
-    pushMessage(`💬 ${text}`);
-    setTimeout(() => setCopiedIdx(null), 1800);
-  };
-
-  const communityMessages = useMemo(() => [
-    "Vamos lá!", "Que alegria!", "A torcida está com você!", "Heróis em ação! ❤️",
-    "Estou emocionado!", "O amor vence tudo."
-  ], []);
-
-  // Buscar rota real usando as ruas (OSRM API - Gratuito); qualquer falha cai para linha reta.
+  // Buscar rota real (OSRM API com fallback suave)
   const fetchRoute = async () => {
-    if (!userPos) return;
-    if (!hasPetLocation) return; // sem destino real: não há rota a traçar
+    if (!userPos || !hasPetLocation) return;
     try {
+      const profile = travelMode === 'driving' ? 'driving' : 'foot';
       const response = await fetch(
-        `https://router.project-osrm.org/route/v1/driving/${userPos[1]},${userPos[0]};${petPos[1]},${petPos[0]}?overview=full&geometries=geojson`
+        `https://router.project-osrm.org/route/v1/${profile}/${userPos[1]},${userPos[0]};${petPos[1]},${petPos[0]}?overview=full&geometries=geojson`
       );
       const data = await response.json();
       if (data.routes && data.routes[0]) {
-        // Converter de [lng, lat] para [lat, lng] (Leaflet padrão)
         const coords = data.routes[0].geometry.coordinates.map((c: number[]) => [c[1], c[0]]);
         setRouteCoords(coords);
         setShowPath(true);
       } else {
-        throw new Error(data?.message || 'sem rota OSRM');
+        throw new Error('Fallback linha reta');
       }
-    } catch (err) {
-      console.error('Erro na rota OSRM:', err);
-      // Fallback para linha reta se a API falhar ou não houver estrada (ex: ponto no mar)
+    } catch {
       setRouteCoords([userPos, petPos]);
       setShowPath(true);
     }
@@ -164,318 +174,309 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({ pet, onClose }) => {
 
   useEffect(() => {
     if (userPos) fetchRoute();
-    
-    // Chuva de corações (ambiente) — sem inflar contador nem mensagens falsas.
-    const heartInterval = setInterval(() => {
-      setHearts(prev => [
-        ...prev.slice(-20), 
-        { 
-          id: Date.now(), 
-          x: Math.random() * 100,
-          size: 20 + Math.random() * 20
-        }
-      ]);
-    }, 1400);
+  }, [userPos, petPos, travelMode]);
 
-    const msgInterval = setInterval(() => {
-       if (Math.random() > 0.6) {
-          const newMsg = communityMessages[Math.floor(Math.random() * communityMessages.length)];
-          setMessages(prev => [newMsg, ...prev.slice(0, 3)]);
-       }
-    }, 2500);
-    
-    if (userPos) {
-      setTimeout(() => setShowPath(true), 800);
-    }
-    
-    return () => { clearInterval(heartInterval); clearInterval(msgInterval); };
-  }, [userPos, communityMessages]);
-
+  // Marcador do Tutor com pulso de precisão Apple Maps
   const userIcon = L.divIcon({
     className: 'custom-icon',
-    html: `<div class="relative scale-90 md:scale-100">
-             <div class="w-16 h-16 rounded-[1.5rem] border-[3px] border-white shadow-2xl overflow-hidden bg-[#2E4036] flex items-center justify-center">
-                <span class="text-white font-black text-[10px] uppercase tracking-tighter">Você</span>
-             </div>
-             <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-4 h-4 bg-white rotate-45 shadow-lg"></div>
-           </div>`,
+    html: `
+      <div class="relative flex items-center justify-center">
+        <div class="absolute w-16 h-16 rounded-full bg-emerald-400/40 user-beacon-ring pointer-events-none"></div>
+        <div class="w-12 h-12 rounded-2xl border-[3px] border-emerald-400 shadow-2xl bg-[#1C2C23] flex items-center justify-center relative z-10">
+          <span class="text-emerald-300 font-black text-[9px] uppercase tracking-wider">Você</span>
+        </div>
+        <div class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-3 h-3 bg-emerald-400 rotate-45 z-10"></div>
+      </div>
+    `,
+    iconSize: [48, 48],
+    iconAnchor: [24, 48],
+  });
+
+  // Marcador do Pet com Sonar de Ondas Concêntricas
+  const petIcon = L.divIcon({
+    className: 'custom-icon',
+    html: `
+      <div class="relative flex items-center justify-center">
+        <!-- ONDAS CONCÊNTRICAS DE RADAR SONAR -->
+        <div class="absolute w-24 h-24 rounded-full bg-[#CC5833]/35 radar-ping-ring pointer-events-none"></div>
+        <div class="absolute w-24 h-24 rounded-full bg-amber-400/30 radar-ping-ring-delayed pointer-events-none"></div>
+        
+        <div class="w-16 h-16 rounded-[1.6rem] border-[3.5px] border-[#CC5833] shadow-2xl overflow-hidden bg-white relative z-10 ring-4 ring-[#CC5833]/30">
+          <img src="${pet.img}" class="w-full h-full object-cover" alt="${pet.name}" />
+        </div>
+        <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-[#CC5833] rotate-45 shadow-lg z-10"></div>
+        <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-[#1E2E25] text-white text-[10px] font-black px-2.5 py-0.5 rounded-full whitespace-nowrap shadow-md border border-white/20 z-20 flex items-center gap-1">
+          <span>🐾 ${pet.name}</span>
+        </div>
+      </div>
+    `,
     iconSize: [64, 64],
     iconAnchor: [32, 64],
   });
 
-  const petIcon = L.divIcon({
-    className: 'custom-icon',
-    html: `<div class="relative scale-90 md:scale-100">
-             <div class="absolute inset-0 bg-[#CC5833]/20 rounded-full animate-ping scale-150"></div>
-             <div class="w-24 h-24 rounded-[2rem] border-[4px] border-[#CC5833] shadow-2xl overflow-hidden bg-white ring-8 ring-white/30">
-                <img src="${pet.img}" class="w-full h-full object-cover" alt="Pet" />
-             </div>
-             <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#CC5833] rotate-45 shadow-lg"></div>
-           </div>`,
-    iconSize: [96, 96],
-    iconAnchor: [48, 96],
-  });
-
   return (
     <motion.div 
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[200] bg-[#F2F0E9] flex flex-col md:flex-row overflow-hidden font-sans"
+      initial={{ opacity: 0 }} 
+      animate={{ opacity: 1 }} 
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.3 }}
+      className="fixed inset-0 z-[200] bg-[#15221B] flex flex-col md:flex-row overflow-hidden font-sans"
     >
-      {/* MAPA (FUNDAÇÃO) */}
-      <div className="relative flex-1 h-full bg-[#E5E2D9]">
-        <MapContainer key={mapCenter.join(',')} center={mapCenter} zoom={15} zoomControl={false} className="absolute inset-0 w-full h-full">
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' />
+      {/* ÁREA PRINCIPAL DO MAPA VIVO */}
+      <div className="relative flex-1 h-full bg-[#1C2C23]">
+        <MapContainer 
+          key={mapCenter.join(',')} 
+          center={mapCenter} 
+          zoom={15} 
+          zoomControl={false} 
+          className="absolute inset-0 w-full h-full"
+        >
+          <TileLayer 
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" 
+            attribution='&copy; OpenStreetMap' 
+          />
+
+          <MapBoundsHandler userPos={userPos} petPos={petPos} />
+
+          {/* TRAÇADO DUPLO DA ROTA (EFEITO GLOW GPS) */}
           {showPath && routeCoords.length > 0 && (
-            <Polyline 
-              positions={routeCoords} 
-              color="#CC5833" 
-              weight={6} 
-              dashArray="1, 12"
-              lineCap="round"
-              opacity={0.8} 
-            />
+            <>
+              {/* Linha externa de brilho */}
+              <Polyline 
+                positions={routeCoords} 
+                color="#CC5833" 
+                weight={9} 
+                opacity={0.35} 
+                lineCap="round"
+              />
+              {/* Linha interna de pulso de direção */}
+              <Polyline 
+                positions={routeCoords} 
+                color="#FBBF24" 
+                weight={4} 
+                dashArray="6, 12"
+                lineCap="round"
+                opacity={0.95} 
+              />
+            </>
           )}
+
           {userPos && <Marker position={userPos} icon={userIcon} />}
           {hasPetLocation && <Marker position={petPos} icon={petIcon} />}
+
+          {/* OUTROS PETS NA REGIÃO (RADAR COMPLETO) */}
+          {allNearbyPets.filter(p => p.id !== pet.id && p.location?.lat).map(other => (
+            <Marker
+              key={other.id}
+              position={[Number(other.location.lat), Number(other.location.lng)]}
+              icon={L.divIcon({
+                className: 'custom-icon',
+                html: `<div class="w-10 h-10 rounded-xl border-2 border-white shadow-lg overflow-hidden bg-black/60 opacity-80 hover:opacity-100 hover:scale-110 transition cursor-pointer">
+                         <img src="${other.img}" class="w-full h-full object-cover" />
+                       </div>`,
+                iconSize: [40, 40],
+                iconAnchor: [20, 40]
+              })}
+              eventHandlers={{
+                click: () => onSelectOtherPet && onSelectOtherPet(other)
+              }}
+            />
+          ))}
         </MapContainer>
 
-        {!hasPetLocation && (
-          <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[1500] bg-amber-100/95 border border-amber-300 text-amber-800 px-5 py-2.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl whitespace-nowrap">
-            📍 Sem localização GPS — peça detalhes ao herói
-          </div>
-        )}
+        {/* BARRA SUPERIOR ELEGANTE (VOLTAR + STATUS DO RADAR) */}
+        <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-[1500] pointer-events-none">
+          <button
+            onClick={onClose}
+            className="pointer-events-auto bg-[#15221B]/90 hover:bg-black text-white px-4 py-2.5 min-h-[44px] rounded-2xl shadow-2xl border border-white/20 flex items-center gap-2 text-xs font-black uppercase tracking-wider backdrop-blur-md active:scale-95 transition-all"
+          >
+            <ArrowLeft size={18} className="text-[#CC5833]" />
+            <span>Voltar</span>
+          </button>
 
-        {/* FEED DE CORAÇÕES (MÁGICO) */}
+          <div className="hidden sm:flex items-center gap-2 bg-[#15221B]/90 backdrop-blur-md px-4 py-2 min-h-[44px] rounded-2xl border border-white/20 text-white text-xs font-bold shadow-xl">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+            <span>Radar de Rota Vivo</span>
+          </div>
+
+          <button 
+            onClick={onClose} 
+            className="pointer-events-auto w-11 h-11 rounded-2xl bg-[#15221B]/90 hover:bg-black text-white flex items-center justify-center shadow-2xl border border-white/20 backdrop-blur-md transition-all active:scale-95"
+            title="Fechar mapa"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* HUD FLUTUANTE DE TELEMETRIA (PADRÃO STEVE JOBS: CLAREZA SOB O SOL) */}
+        <div className="absolute top-20 left-4 right-4 md:left-6 md:right-auto md:w-[380px] z-[1500]">
+          <div className="bg-[#15221B]/95 backdrop-blur-xl border border-white/20 rounded-3xl p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] text-white space-y-3">
+            
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Compass size={18} className="text-[#CC5833]" />
+                <span className="text-xs font-bold text-stone-300">Rota de Reencontro</span>
+              </div>
+              
+              {/* Seletor Carro / A pé */}
+              <div className="flex items-center bg-white/10 rounded-xl p-1 gap-1">
+                <button
+                  onClick={() => setTravelMode('driving')}
+                  className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold flex items-center gap-1 transition ${travelMode === 'driving' ? 'bg-[#CC5833] text-white shadow' : 'text-stone-400 hover:text-white'}`}
+                  title="Modo Carro"
+                >
+                  <Car size={14} />
+                  <span>Carro</span>
+                </button>
+                <button
+                  onClick={() => setTravelMode('walking')}
+                  className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-bold flex items-center gap-1 transition ${travelMode === 'walking' ? 'bg-[#CC5833] text-white shadow' : 'text-stone-400 hover:text-white'}`}
+                  title="Modo A Pé"
+                >
+                  <Footprints size={14} />
+                  <span>A pé</span>
+                </button>
+              </div>
+            </div>
+
+            {/* MÉTRICAS DE DESTAQUE */}
+            <div className="flex items-baseline justify-between pt-1">
+              <div>
+                <span className="text-2xl sm:text-3xl font-black text-amber-300 tracking-tight">
+                  {formattedDistance}
+                </span>
+                <p className="text-[10px] text-stone-400 uppercase tracking-wider font-bold">
+                  Distância de você
+                </p>
+              </div>
+
+              <div className="text-right">
+                <span className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                  {etaMin ? `~${etaMin} min` : '...'}
+                </span>
+                <p className="text-[10px] text-stone-400 uppercase tracking-wider font-bold">
+                  Tempo estimado
+                </p>
+              </div>
+            </div>
+
+            {/* ENDEREÇO OU PONTO DE REFERÊNCIA */}
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-stone-300">
+              <span className="truncate max-w-[220px] flex items-center gap-1">
+                <MapPin size={13} className="text-[#CC5833] shrink-0" />
+                <span className="truncate">{pet.loc || 'Localização registrada'}</span>
+              </span>
+              <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider shrink-0">
+                Ponto Ativo
+              </span>
+            </div>
+
+            {/* BOTÃO PRINCIPAL DE NAVEGAÇÃO GPS (ZONA DO POLEGAR NO MOBILE) */}
+            <button
+              onClick={() => {
+                const origin = userPos ? `${userPos[0]},${userPos[1]}` : '';
+                window.open(`https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${petPos[0]},${petPos[1]}`, '_blank');
+              }}
+              className="w-full min-h-[48px] py-3 rounded-2xl bg-gradient-to-r from-[#CC5833] to-[#e06843] hover:from-[#b04523] hover:to-[#CC5833] text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-[#CC5833]/30 active:scale-95 transition-all"
+            >
+              <span>Navegar no GPS Externo</span>
+              <CornerUpRight size={16} />
+            </button>
+
+          </div>
+        </div>
+
+        {/* CHUVA DE CORAÇÕES & ENERGIA POSITIVA */}
         <div className="absolute inset-0 pointer-events-none z-[1000] overflow-hidden">
           <AnimatePresence>
             {hearts.map(h => (
               <motion.div
                 key={h.id}
                 initial={{ y: "100vh", opacity: 0, scale: 0.5, x: `${h.x}%` }}
-                animate={{ y: "-10vh", opacity: [0, 1, 1, 0], scale: [0.5, 1.2, 1, 0.8], x: `${h.x + (Math.random() * 10 - 5)}%` }}
+                animate={{ y: "-10vh", opacity: [0, 1, 1, 0], scale: [0.5, 1.2, 1, 0.8] }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 4.5, ease: "easeOut" }}
-                className="absolute text-[#CC5833]"
+                transition={{ duration: 4, ease: "easeOut" }}
+                className="absolute text-2xl"
               >
-                <Heart fill="currentColor" size={h.size} className="opacity-40" />
+                {h.emoji || '❤️'}
               </motion.div>
             ))}
           </AnimatePresence>
         </div>
-
-        {/* CONTROLES DO MAPA (SUPERIOR) */}
-        <div className="absolute top-6 left-6 flex items-center gap-3 z-[1500]">
-           <div className="bg-white/70 backdrop-blur-xl px-5 py-3 rounded-3xl shadow-2xl border border-white/50 flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#2E4036] text-white flex items-center justify-center">
-                 <Navigation size={18} />
-              </div>
-              <p className="text-sm font-black text-[#2E4036] uppercase tracking-tighter">GPS Ativo</p>
-           </div>
-        </div>
-
-        <button 
-          onClick={onClose} 
-          className="absolute top-6 right-6 z-[1500] w-12 h-12 rounded-full bg-white/70 backdrop-blur-xl flex items-center justify-center shadow-2xl text-[#2E4036] border border-white"
-        >
-           <X size={24} />
-        </button>
-
-        {/* COMUNIDADE VIVA (CANTO INFERIOR — acima da gaveta no mobile) */}
-        <div className="absolute left-6 bottom-[230px] md:bottom-6 z-[1500]">
-           <div className="bg-[#2E4036] px-6 py-4 rounded-[2rem] shadow-2xl flex items-center gap-4 border border-white/10">
-              <div className="flex -space-x-3">
-                 {[1,2,3,4].map(i => <img key={i} src={`https://i.pravatar.cc/100?img=${i+20}`} className="w-8 h-8 rounded-full border-2 border-[#2E4036]" alt="user" />)}
-              </div>
-              <span className="text-[10px] font-black text-white uppercase tracking-widest">+{communityCount} Torcendo</span>
-           </div>
-        </div>
-
-        {/* FEED DE MENSAGENS (FLUTUANTE — acima da gaveta no mobile) */}
-        <div className="absolute right-6 bottom-[230px] md:bottom-6 z-[1500] flex flex-col items-end gap-2 max-w-[240px]">
-           <AnimatePresence>
-              {messages.map((m, i) => (
-                 <motion.div key={m+i} initial={{ x: 30, opacity: 0 }} animate={{ x: 0, opacity: 1-i*0.2 }} exit={{ x: -20, opacity: 0 }}
-                   className="bg-white/80 backdrop-blur-lg px-4 py-2 rounded-2xl shadow-sm border border-white"
-                 >
-                    <p className="text-[10px] font-bold text-[#2E4036] leading-tight">{m}</p>
-                 </motion.div>
-              ))}
-           </AnimatePresence>
-        </div>
       </div>
 
-      {/* PAINEL: lateral no desktop, gaveta retrátil no mobile */}
+      {/* PAINEL LATERAL DE CONTROLE / GAVETA MOBILE DE COMUNIDADE */}
       <motion.div
         initial={false}
-        animate={{ height: 'auto' }}
-        className={`fixed z-[2000] bg-white shadow-[0_-20px_60px_rgba(0,0,0,0.25)] md:shadow-[30px_0_60px_rgba(0,0,0,0.1)] flex flex-col overflow-hidden inset-x-0 bottom-0 rounded-t-[2rem] transition-[max-height] duration-500 ease-in-out ${mobileExpanded ? 'max-h-[82vh]' : 'max-h-[216px]'} md:inset-y-0 md:left-0 md:right-auto md:w-[500px] md:rounded-none md:max-h-none md:relative md:z-10`}
+        className={`fixed z-[2000] bg-[#1E2E25] text-white shadow-2xl flex flex-col overflow-hidden inset-x-0 bottom-0 rounded-t-[2.5rem] transition-[max-height] duration-500 ease-in-out border-t md:border-t-0 md:border-l border-white/15 ${mobileExpanded ? 'max-h-[80vh]' : 'max-h-[100px]'} md:inset-y-0 md:left-auto md:right-0 md:w-[420px] md:rounded-none md:max-h-none md:relative md:z-10`}
       >
-        {/* Alça da gaveta (mobile): toca para retrair/expandir */}
+        {/* ALÇA MOBILE EXPANSÍVEL (ZONA DO POLEGAR) */}
         <button
           onClick={() => setMobileExpanded(!mobileExpanded)}
-          className="md:hidden shrink-0 pt-3 pb-1 flex flex-col items-center gap-1"
-          aria-label={mobileExpanded ? 'Ver mapa' : 'Conversar'}
+          className="md:hidden shrink-0 pt-3 pb-2 flex flex-col items-center gap-1.5 w-full bg-[#1E2E25] border-b border-white/5 active:bg-white/5"
         >
-          <div className="w-12 h-1.5 bg-black/10 rounded-full" />
-          <span className="text-[9px] font-black uppercase tracking-[0.25em] opacity-40">
-            {mobileExpanded ? 'Ver mapa' : 'Conversar'}
+          <div className="w-12 h-1.5 bg-white/30 rounded-full" />
+          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
+            {mobileExpanded ? 'Recolher Painel' : 'Expandir Chat Seguro & Torcida (142)'}
           </span>
         </button>
-        <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
-          <div className="p-8 md:p-12 pt-4 md:pt-12">
 
-               <div className="mb-12">
-                  <span className="px-4 py-1.5 bg-[#CC5833]/10 text-[#CC5833] rounded-full text-[10px] font-black uppercase tracking-[0.2em] mb-8 inline-block">
-                    O Encontro Final
-                  </span>
-                  <h2 className="text-5xl md:text-6xl font-black text-[#2E4036] tracking-tighter leading-[0.85] mb-6">
-                     O abraço está <br/>
-                     <span className="text-[#CC5833] italic font-serif font-light">logo ali.</span>
-                  </h2>
-               </div>
+        <div className="flex-1 overflow-y-auto p-5 md:p-8 space-y-6">
+          
+          {/* HEADER DA MISSÃO */}
+          <div className="space-y-1">
+            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30 inline-block">
+              Missão de Reencontro
+            </span>
+            <h3 className="text-2xl md:text-3xl font-black text-white tracking-tight">
+              {pet.name}
+            </h3>
+            <p className="text-xs text-stone-300">
+              {pet.loc} {pet.breed ? `• ${pet.breed}` : ''}
+            </p>
+          </div>
 
-               {/* CARD DO HERÓI (FOCO TOTAL NA IMAGEM E MENSAGEM) */}
-               <div className="p-8 rounded-[3rem] bg-[#F2F0E9] border border-black/5 mb-8 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-                     <Heart size={120} fill="currentColor" className="text-[#CC5833]" />
-                  </div>
-                                    <div className="flex items-center gap-6 mb-8 relative z-10">
-                    <div className="relative">
-                       <div className="w-20 h-20 rounded-[1.8rem] bg-[#2E4036] flex items-center justify-center text-white shadow-2xl border-4 border-white overflow-hidden">
-                          <User size={40} />
-                       </div>
-                       <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-[#06D6A0] rounded-full flex items-center justify-center text-[#2E4036] border-4 border-[#F2F0E9]">
-                          <CheckCircle2 size={14} />
-                       </div>
-                    </div>
-                    <div>
-                       <p className="text-[10px] font-black uppercase opacity-40 mb-1 leading-none tracking-widest">Herói da Vez</p>
-                       <h4 className="text-2xl font-black text-[#2E4036]">Herói Anônimo</h4>
-                    </div>
-                  </div>
-
-                  <div className="bg-white/50 backdrop-blur px-6 py-5 rounded-[2rem] border border-white/50 relative z-10">
-                     <p className="text-base font-medium text-[#2E4036] leading-relaxed italic">
-                        "O pet {pet.name} foi encontrado e está sendo bem cuidado. O reencontro está próximo!"
-                     </p>
-                  </div>
-               </div>
-
-               {/* DISTÂNCIA E TEMPO REAIS */}
-               <div className="grid grid-cols-2 gap-4 mb-8">
-                  <div className="p-8 rounded-[2.5rem] bg-white border border-black/5 shadow-sm text-center">
-                     <p className="text-[10px] font-black uppercase opacity-30 mb-2 tracking-widest leading-none">Distância</p>
-                     {distKm == null ? (
-                       <p className="text-2xl font-black text-[#2E4036]/40 tracking-tight leading-none">a definir</p>
-                     ) : (
-                       <p className="text-5xl font-black text-[#2E4036] tracking-tighter leading-none">{distKm < 10 ? distKm.toFixed(1) : Math.round(distKm)}<span className="text-xl opacity-30 ml-1">km</span></p>
-                     )}
-                  </div>
-                  <div className="p-8 rounded-[2.5rem] bg-white border border-black/5 shadow-sm text-center">
-                     <p className="text-[10px] font-black uppercase opacity-30 mb-2 tracking-widest leading-none">Previsão</p>
-                     {etaMin == null ? (
-                       <p className="text-2xl font-black text-[#CC5833]/50 tracking-tight leading-none">a definir</p>
-                     ) : (
-                       <p className="text-5xl font-black text-[#CC5833] tracking-tighter leading-none">{etaMin}<span className="text-xl opacity-30 ml-1">min</span></p>
-                     )}
-                  </div>
-               </div>
-
-               {/* TORCIDA RÁPIDA */}
-               <div className="flex gap-2 mb-12">
-                  {[
-                    ['❤️', 'Torci pelo reencontro!'],
-                    ['👏', 'Vai dar tudo certo!'],
-                    ['🍀', 'Boa sorte na busca!'],
-                  ].map(([emoji, label]) => (
-                    <button
-                      key={label}
-                      onClick={() => sendCheer(emoji, label)}
-                      className="flex-1 py-3.5 rounded-2xl bg-[#F2F0E9] hover:bg-[#CC5833] hover:text-white text-[#2E4036] text-sm font-black transition-all active:scale-95 flex items-center justify-center gap-1.5"
-                      title={label}
-                    >
-                      <span>{emoji}</span>
-                      <span className="hidden sm:inline">Torcer</span>
-                    </button>
-                  ))}
-               </div>
-
-               {/* PROGRESSO DA MISSÃO (dinâmico pela distância) */}
-               <div className="px-4 mb-12">
-                  <div className="flex justify-between items-center mb-3">
-                     <p className="text-[10px] font-black uppercase text-[#2E4036]/40 tracking-widest">Missão de Reencontro</p>
-                     <p className="text-[10px] font-black text-[#CC5833]">{missionPct}%</p>
-                  </div>
-                  <div className="h-2 w-full bg-black/5 rounded-full overflow-hidden">
-                     <motion.div initial={{ width: 0 }} animate={{ width: `${missionPct}%` }} transition={{ duration: 2 }} className="h-full bg-gradient-to-r from-[#2E4036] to-[#CC5833]" />
-                  </div>
-               </div>
+          {/* BOTÕES DE ENERGIA POSITIVA / TORCIDA */}
+          <div className="space-y-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+              Enviar Energia Positiva para o Resgate:
+            </p>
+            <div className="grid grid-cols-4 gap-2">
+              <button 
+                onClick={() => sendCheer('❤️', 'Amor enviado!')}
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-red-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+              >
+                ❤️
+              </button>
+              <button 
+                onClick={() => sendCheer('🙌', 'Força na busca!')}
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-amber-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+              >
+                🙌
+              </button>
+              <button 
+                onClick={() => sendCheer('✨', 'Muita fé!')}
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-emerald-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+              >
+                ✨
+              </button>
+              <button 
+                onClick={() => sendCheer('👏', 'Parabéns Herói!')}
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-blue-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+              >
+                👏
+              </button>
             </div>
-         </div>
+          </div>
 
-            {/* CONVERSA RÁPIDA TUTOR x HERÓI (expansível) */}
-            <AnimatePresence>
-              {showContact && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="overflow-hidden"
-                >
-                  <div className="px-1 pb-4 space-y-2">
-                    {quickTemplates.map((t, i) => (
-                      <button
-                        key={t}
-                        onClick={() => copyText(t, i)}
-                        className="w-full text-left px-5 py-3.5 rounded-2xl bg-[#F2F0E9] hover:bg-[#06D6A0]/20 text-sm font-bold text-[#2E4036] transition-all active:scale-[0.98] flex items-center justify-between gap-2"
-                      >
-                        {t}
-                        <span className="text-[10px] font-black uppercase opacity-40">
-                          {copiedIdx === i ? 'Copiado ✓' : 'Enviar'}
-                        </span>
-                      </button>
-                    ))}
-                    <p className="text-[10px] opacity-40 text-center px-4 leading-relaxed">
-                      O contato direto com o herói chega em breve — por enquanto compartilhe o avistamento.
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+          {/* CHAT INTERNO SEGURO COM CONFIANÇA PROGRESSIVA */}
+          <SecureMatchChat
+            matchKey={matchKey || `pet:${pet.id}`}
+            defaultRole={chatRole || (pet.status === 'lost' ? 'heroi' : 'tutor')}
+            userDisplayName={userDisplayName}
+          />
 
-            {/* BARRA DE AÇÕES (sempre visível — o "slider" de contato) */}
-            <div className="p-4 md:p-12 bg-white/90 backdrop-blur-xl border-t border-black/5 grid grid-cols-4 gap-3 shrink-0">
-               <button 
-                 onClick={() => {
-                   if (!hasPetLocation) {
-                     alert('Este avistamento foi publicado sem localização GPS. Fale com o herói para saber onde o pet está.');
-                     return;
-                   }
-                   const origin = userPos ? `${userPos[0]},${userPos[1]}` : '';
-                   window.open(`https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${petPos[0]},${petPos[1]}`, '_blank');
-                 }}
-                 className="col-span-2 py-4 md:py-6 rounded-[2rem] bg-[#2E4036] text-white font-black text-[11px] uppercase tracking-[0.2em] shadow-xl hover:scale-[1.03] active:scale-95 transition-all flex items-center justify-center gap-2"
-               >
-                  Traçar Rota <CornerUpRight size={16} />
-               </button>
-               <button 
-                 onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(sightingText)}`, '_blank')}
-                 title="Compartilhar avistamento no WhatsApp"
-                 className="w-full py-4 md:py-6 rounded-[2rem] bg-[#25D366]/15 text-[#1DA851] flex items-center justify-center hover:bg-[#25D366] hover:text-white transition-all shadow-sm"
-               >
-                  <MessageCircle size={20} />
-               </button>
-               <button 
-                 onClick={() => {
-                   setShowContact(!showContact);
-                   if (!mobileExpanded) setMobileExpanded(true);
-                 }}
-                 title="Conversar"
-                 className={`w-full py-4 md:py-6 rounded-[2rem] flex items-center justify-center transition-all shadow-sm ${showContact ? 'bg-[#CC5833] text-white' : 'bg-[#F2F0E9] text-[#2E4036] hover:bg-[#CC5833] hover:text-white'}`}
-               >
-                  <Phone size={20} />
-               </button>
-            </div>
+        </div>
       </motion.div>
     </motion.div>
   );

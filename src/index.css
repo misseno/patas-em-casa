@@ -4,6 +4,34 @@
 
 body {
   margin: 0;
-  background-color: #F2F0E9; /* A cor de fundo que escolhemos */
+  background-color: #F2F0E9; /* Fundo orgânico acolhedor */
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #1A1A1A;
+}
+
+/* --- ANIMAÇÕES DE RADAR & TELEMETRIA DO MAPA --- */
+@keyframes radarPing {
+  0% { transform: scale(0.85); opacity: 0.9; }
+  70% { transform: scale(2.2); opacity: 0.15; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+@keyframes userBeacon {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.5); opacity: 0.25; }
+  100% { transform: scale(2.0); opacity: 0; }
+}
+
+.radar-ping-ring {
+  animation: radarPing 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.radar-ping-ring-delayed {
+  animation: radarPing 2.4s cubic-bezier(0.16, 1, 0.3, 1) 1.2s infinite;
+}
+
+.user-beacon-ring {
+  animation: userBeacon 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }

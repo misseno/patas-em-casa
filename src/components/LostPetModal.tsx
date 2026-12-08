@@ -741,45 +741,62 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
     }, 400);
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center px-4 py-6 overflow-y-auto">
-      <div className="absolute inset-0" style={{ backgroundColor: 'rgba(46,64,54,0.5)', backdropFilter: 'blur(8px)' }} onClick={step < 3 ? handleClose : undefined} />
-      <div className="relative w-full max-w-lg my-auto rounded-[2.5rem] shadow-2xl overflow-hidden" style={{ backgroundColor: 'white', animation: 'slideUp 0.4s cubic-bezier(0.16,1,0.3,1)' }}>
-        <div className="px-8 pt-8 pb-6" style={{ backgroundColor: `${THEME.primary}08` }}>
-          {step < 3 && (
-            <button onClick={handleClose} className="absolute top-6 right-6 w-9 h-9 rounded-full flex items-center justify-center transition-all hover:opacity-70" style={{ backgroundColor: THEME.bg }}>
-              <X size={18} style={{ color: THEME.primary }} />
-            </button>
-          )}
-          <div className="flex items-center gap-2 mb-5">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ backgroundColor: THEME.accent }}>
-              <span className="text-sm">🐾</span>
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[250] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+            className="fixed inset-0 bg-black/60 backdrop-blur-md" 
+            onClick={step < 3 ? handleClose : undefined} 
+          />
+          <motion.div 
+            initial={{ opacity: 0, y: 60, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 50, scale: 0.96 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl z-10 overflow-hidden"
+          >
+            {/* Alça tátil mobile */}
+            <div className="sm:hidden w-12 h-1.5 bg-black/15 rounded-full mx-auto my-3" />
+
+            <div className="px-6 sm:px-8 pt-4 sm:pt-8 pb-6" style={{ backgroundColor: `${THEME.primary}08` }}>
+              {step < 3 && (
+                <button onClick={handleClose} className="absolute top-5 right-6 w-10 h-10 rounded-full flex items-center justify-center transition-all hover:opacity-70 active:scale-90" style={{ backgroundColor: THEME.bg }}>
+                  <X size={20} style={{ color: THEME.primary }} />
+                </button>
+              )}
+              <div className="flex items-center gap-2 mb-4">
+                <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ backgroundColor: THEME.accent }}>
+                  <span className="text-sm">🐾</span>
+                </div>
+                <span className="font-black tracking-tight text-sm" style={{ color: THEME.primary }}>Patas em Casa</span>
+              </div>
+              {step < 3 && <StepBar step={step} total={3} />}
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight" style={{ color: THEME.primary }}>{STEP_TITLES[step]}</h2>
+              {step === 0 && <p className="text-sm sm:text-base mt-1 text-stone-600 leading-relaxed">Para trazermos ele mais rápido pra casa, preencha tudo com carinho.</p>}
             </div>
-            <span className="font-black tracking-tight text-sm" style={{ color: THEME.primary }}>Patas em Casa</span>
-          </div>
-          {step < 3 && <StepBar step={step} total={3} />}
-          <h2 className="text-2xl font-black tracking-tight" style={{ color: THEME.primary }}>{STEP_TITLES[step]}</h2>
-          {step === 0 && <p className="text-sm mt-1 opacity-50 leading-relaxed">Para trazermos ele mais rápido pra casa, preencha tudo com carinho.</p>}
-        </div>
-        <div className="px-8 py-6">
-          {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} />}
-          {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} />}
-          {step === 2 && (
-            <div className="relative">
-              <Step3 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(1)} />
-              {isSubmitting && (
-                <div className="absolute inset-0 bg-white/80 rounded-3xl flex items-center justify-center z-20">
-                  <div className="flex flex-col items-center gap-2"><Loader2 className="animate-spin text-[#CC5833]" size={32} /><span className="text-xs font-bold opacity-40">Publicando alerta...</span></div>
+            <div className="px-6 sm:px-8 py-6">
+              {step === 0 && <Step1 data={data} setData={setData} onNext={handleNext} />}
+              {step === 1 && <Step2 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(0)} />}
+              {step === 2 && (
+                <div className="relative">
+                  <Step3 data={data} setData={setData} onNext={handleNext} onBack={() => setStep(1)} />
+                  {isSubmitting && (
+                    <div className="absolute inset-0 bg-white/80 rounded-3xl flex items-center justify-center z-20">
+                      <div className="flex flex-col items-center gap-2"><Loader2 className="animate-spin text-[#CC5833]" size={32} /><span className="text-sm font-bold opacity-70">Publicando alerta...</span></div>
+                    </div>
+                  )}
                 </div>
               )}
+              {step === 3 && <Step4 data={data} onClose={handleClose} matches={matches} />}
             </div>
-          )}
-          {step === 3 && <Step4 data={data} onClose={handleClose} matches={matches} />}
+          </motion.div>
         </div>
-      </div>
-      <style>{`@keyframes slideUp { from { opacity: 0; transform: translateY(30px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
-    </div>
+      )}
+    </AnimatePresence>
   );
 }

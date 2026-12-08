@@ -7,6 +7,7 @@ interface SinalDeLuzOverlayProps {
   onClose: () => void;
   onConfirm: () => void;
   onReject?: () => void;
+  similarityPct?: number;
   petTutor: {
     name: string;
     img: string;
@@ -23,6 +24,7 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
   onClose, 
   onConfirm,
   onReject,
+  similarityPct,
   petTutor,
   petEncontrado 
 }) => {
@@ -113,7 +115,9 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
                   </div>
                   <div className="absolute -bottom-6 -right-6 z-20 bg-[#06D6A0] text-white px-6 py-3 rounded-2xl shadow-xl border-4 border-white flex items-center gap-2">
                      <ShieldCheck size={18} />
-                     <span className="text-xs font-black uppercase tracking-tight">94% Match</span>
+                     <span className="text-xs font-black uppercase tracking-tight">
+                       {similarityPct ? `${similarityPct}% Match` : 'Match na Região'}
+                     </span>
                   </div>
                </div>
 

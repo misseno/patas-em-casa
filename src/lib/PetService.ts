@@ -30,11 +30,22 @@ export const getMyPetIds = (): string[] => {
   }
 };
 
-const saveMyPetId = (id: string) => {
+export const getMyFoundPetIds = (): string[] => {
   try {
-    const ids = getMyPetIds();
+    return JSON.parse(localStorage.getItem('patas_my_found_pets') || '[]');
+  } catch {
+    return [];
+  }
+};
+
+const saveMyPetId = (id: string, type?: string) => {
+  try {
+    const key = type === 'found' || type === 'spotted' || type === 'rescued'
+      ? 'patas_my_found_pets'
+      : 'patas_my_pets';
+    const ids: string[] = JSON.parse(localStorage.getItem(key) || '[]');
     if (id && !ids.includes(id)) {
-      localStorage.setItem('patas_my_pets', JSON.stringify([id, ...ids].slice(0, 50)));
+      localStorage.setItem(key, JSON.stringify([id, ...ids].slice(0, 50)));
     }
   } catch { /* noop */ }
 };
@@ -141,7 +152,7 @@ export const PetService = {
       
       mockPets.unshift(newPet);
       saveMockPets(mockPets);
-      saveMyPetId(newPet.id);
+      saveMyPetId(newPet.id, petData.type);
       return { success: true, data: [newPet], embedding: fullEmbedding };
     }
 
@@ -157,7 +168,7 @@ export const PetService = {
         .select();
       if (!error) {
         const newId = (data as any)?.[0]?.id;
-        if (newId) saveMyPetId(newId);
+        if (newId) saveMyPetId(newId, petData.type);
         return { success: true, data, embedding: fullEmbedding };
       }
       if (!/dimension/i.test(error.message || '')) throw error;
@@ -239,5 +250,27 @@ export const PetService = {
     }
 
     return (matches || []).filter((m: any) => isWanted(m.type));
+  },
+
+  // MARCAR PET COMO REENCONTRADO (FINAL FELIZ)
+  async markReunited(id: string) {
+    if (IS_MOCK_MODE) {
+      const mockPets = getMockPets();
+      const updated = mockPets.map((p) =>
+        String(p.id) === String(id)
+          ? { ...p, status: 'resolved' as const, type: 'reunited' as any }
+          : p
+      );
+      saveMockPets(updated);
+      return { success: true };
+    }
+
+    const { error } = await supabase
+      .from('pets')
+      .update({ status: 'resolved' })
+      .eq('id', id);
+
+    if (error) throw error;
+    return { success: true };
   }
 };
