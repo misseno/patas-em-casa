@@ -5,6 +5,7 @@ import {
   PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Mic, MicOff
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
+import { geocodeAddress } from '../lib/geocode';
 import type { AiPrefill } from '../lib/petAiPrefill';
 import { BreedSelector } from './BreedSelector';
 import { useVoiceDictation } from '../lib/useVoiceDictation';
@@ -690,6 +691,13 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
       setIsSubmitting(true);
       try {
         const { fotos, ...rest } = data;
+        let lat = rest.gpsLat || 0;
+        let lng = rest.gpsLng || 0;
+        const addr = rest.gpsEndereco || rest.enderecoManual;
+        if (!lat && !lng && addr) {
+          const geo = await geocodeAddress(addr);
+          if (geo) { lat = geo.lat; lng = geo.lng; }
+        }
         const res = await PetService.create({
           owner_id: userId || '00000000-0000-0000-0000-000000000000', // Default guest UUID
           type: 'lost',
@@ -698,9 +706,9 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
           species: (rest.especie || 'outro') as any,
           description: rest.descEmocional,
           location: {
-            lat: rest.gpsLat || 0,
-            lng: rest.gpsLng || 0,
-            address: rest.gpsEndereco || rest.enderecoManual
+            lat,
+            lng,
+            address: addr
           },
           status: 'active'
         }, fotos);
@@ -708,7 +716,7 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
         const embedding = (res as any)?.embedding;
         if (embedding) {
           try {
-            const found = await PetService.findMatches(embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85, 'found');
+            const found = await PetService.findMatches(embedding, lat, lng, 0.75, 'found');
             setMatches(found || []);
           } catch { /* mantém fluxo mesmo sem matches */ }
         }

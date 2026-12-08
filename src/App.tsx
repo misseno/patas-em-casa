@@ -9,6 +9,7 @@ import { prefillFromPhoto, type AiPrefill } from './lib/petAiPrefill';
 import { SinalDeLuzOverlay, type MatchCandidateItem } from './components/SinalDeLuzOverlay';
 import { NotificationToast, type Notification } from './components/NotificationToast';
 import { PetService, getMyPetIds, getMyFoundPetIds } from './lib/PetService';
+import { distanceKm, reverseGeocode } from './lib/geocode';
 import { GamerHudHeader } from './components/GamerHudHeader';
 import { HeroActionLauncher } from './components/HeroActionLauncher';
 import { RescueMissionCard } from './components/RescueMissionCard';
@@ -89,13 +90,7 @@ const MOCK_PETS = [
 ];
 
 async function handleGpsAddr(lat: number, lng: number) {
-  try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`);
-    const json = await res.json();
-    return json.display_name || `${lat}, ${lng}`;
-  } catch {
-    return `${lat}, ${lng}`;
-  }
+  return reverseGeocode(lat, lng);
 }
 
 // --- COMPONENTES AUXILIARES ---
@@ -140,10 +135,8 @@ const App: React.FC = () => {
       localStorage.setItem('patas_dismissed', JSON.stringify(next));
     } catch { /* noop */ }
   };
-  const kmBetween = (a: any, b: any) => {
-    const dLat = (a?.location?.lat || 0) - (b?.location?.lat || 0);
-    const dLng = (a?.location?.lng || 0) - (b?.location?.lng || 0);
-    return Math.sqrt(dLat * dLat + dLng * dLng) * 111;
+  const kmBetween = (a: any, b: any): number | null => {
+    return distanceKm(a?.location, b?.location);
   };
 
   const isLoggedIn = !!currentUser;
@@ -245,14 +238,15 @@ const App: React.FC = () => {
       }
     }
 
-    return kmBetween(lost, found) <= 15;
+    const dist = kmBetween(lost, found);
+    return dist === null || dist <= 15;
   };
 
   // Pontuação combinada: Similaridade IA (0.55) + Recência (0.25) + Proximidade (0.20)
   const scoreMatch = (a: any, b: any, aiSim?: number) => {
     const simScore = typeof aiSim === 'number' ? aiSim : 0.85;
-    const distKm = Math.min(15, kmBetween(a, b));
-    const distScore = 1 - distKm / 15;
+    const rawDist = kmBetween(a, b);
+    const distScore = rawDist === null ? 0.5 : 1 - Math.min(15, rawDist) / 15;
     const refIso = b?.created_at || a?.created_at;
     const hoursOld = refIso ? Math.max(0, (Date.now() - new Date(refIso).getTime()) / 3600000) : 12;
     const recencyScore = Math.max(0, 1 - hoursOld / (24 * 14));
@@ -425,14 +419,15 @@ const App: React.FC = () => {
 
       try {
         if (res?.embedding) {
-          const rawMatches = await PetService.findMatches(res.embedding, lat, lng, 0.85, isLostPub ? 'found' : 'lost');
+          const rawMatches = await PetService.findMatches(res.embedding, lat, lng, 0.75, isLostPub ? 'found' : 'lost');
           for (const m of rawMatches) {
             const mapped = mapDbPet(m);
             if (String(mapped.id) === String(created.id)) continue;
+            const d = typeof m?.distancia_km === 'number' ? m.distancia_km : kmBetween(created, mapped);
             candidateMap.set(String(mapped.id), {
               pet: mapped,
               similarityPct: m?.similarity ? Math.round(m.similarity * 100) : undefined,
-              distanceKm: typeof m?.distancia_km === 'number' ? m.distancia_km : kmBetween(created, mapped),
+              distanceKm: d ?? undefined,
             });
           }
         }
@@ -442,9 +437,10 @@ const App: React.FC = () => {
         if (!wanted.includes(p.status) || String(p.id) === String(created.id)) continue;
         const ok = isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created);
         if (ok && !candidateMap.has(String(p.id))) {
+          const d = kmBetween(created, p);
           candidateMap.set(String(p.id), {
             pet: p,
-            distanceKm: kmBetween(created, p),
+            distanceKm: d ?? undefined,
           });
         }
       }
@@ -903,7 +899,10 @@ const App: React.FC = () => {
                                       <img src={c.img} className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow" alt={c.name} />
                                       <div>
                                         <p className="text-sm font-black text-[#2E4036]">{c.name}</p>
-                                        <p className="text-xs text-stone-600 font-bold">{c.breed || 'Raça não identificada'} • {kmBetween(mine, c).toFixed(1)} km de você</p>
+                                        <p className="text-xs text-stone-600 font-bold">
+                                          {c.breed || 'Raça não identificada'}
+                                          {(() => { const d = kmBetween(mine, c); return d !== null ? ` • ${d.toFixed(1)} km de você` : ' • Na região'; })()}
+                                        </p>
                                         <p className="text-xs text-stone-500">{c.loc}</p>
                                       </div>
                                     </div>
@@ -991,7 +990,10 @@ const App: React.FC = () => {
                                     <img src={tutorPet.img} className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow" alt={tutorPet.name} />
                                     <div>
                                       <p className="text-sm font-black text-[#2E4036]">{tutorPet.name}</p>
-                                      <p className="text-xs text-stone-600 font-bold">{tutorPet.breed || 'Raça não identificada'} • {kmBetween(tutorPet, mine).toFixed(1)} km</p>
+                                      <p className="text-xs text-stone-600 font-bold">
+                                        {tutorPet.breed || 'Raça não identificada'}
+                                        {(() => { const d = kmBetween(tutorPet, mine); return d !== null ? ` • ${d.toFixed(1)} km` : ' • Na região'; })()}
+                                      </p>
                                     </div>
                                   </div>
                                   <button

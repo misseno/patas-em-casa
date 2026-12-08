@@ -6,6 +6,7 @@ import {
   Plus, Minus, ChevronDown, ChevronUp, Sparkles, Mic, MicOff
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
+import { geocodeAddress } from '../lib/geocode';
 import { BreedSelector } from './BreedSelector';
 import { useVoiceDictation } from '../lib/useVoiceDictation';
 import { VoiceTextInput } from './VoiceTextInput';
@@ -664,7 +665,7 @@ function Step3({ onClose, matches }: any) {
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-black text-[#06D6A0]">{(m.similarity * 100).toFixed(0)}% Match</p>
-                  <p className="text-[10px] opacity-40">{m.distance_km ? `${m.distance_km.toFixed(1)}km` : 'Distância dist.'}</p>
+                  <p className="text-[10px] opacity-40">{typeof m.distancia_km === 'number' ? `${m.distancia_km.toFixed(1)} km` : 'Na região'}</p>
                 </div>
               </div>
             ))}
@@ -733,6 +734,12 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId, initialPhoto
 
         const isResgatado = rest.abrigoTipo === 'comigo' || rest.abrigoTipo === 'ong';
         const defaultName = isResgatado ? 'Pet Resgatado' : 'Pet Avistado';
+        let lat = rest.gpsLat || 0;
+        let lng = rest.gpsLng || 0;
+        if (!lat && !lng && rest.enderecoManual) {
+          const geo = await geocodeAddress(rest.enderecoManual);
+          if (geo) { lat = geo.lat; lng = geo.lng; }
+        }
 
         const res = await PetService.create({ 
           owner_id: userId || '00000000-0000-0000-0000-000000000000', 
@@ -744,8 +751,8 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId, initialPhoto
           species: (rest.especie || 'outro') as any, 
           description: rest.comportamento,
           location: { 
-            lat: rest.gpsLat || 0, 
-            lng: rest.gpsLng || 0, 
+            lat, 
+            lng, 
             address: rest.enderecoManual 
           }, 
           status: 'active',
@@ -756,7 +763,7 @@ export function FoundPetModal({ isOpen, onClose, onSuccess, userId, initialPhoto
         if (res.embedding) {
           try {
             console.log("Procurando matches reais com o vetor gerado...");
-            const foundMatches = await PetService.findMatches(res.embedding, rest.gpsLat || 0, rest.gpsLng || 0, 0.85, 'lost');
+            const foundMatches = await PetService.findMatches(res.embedding, lat, lng, 0.75, 'lost');
             setMatches(foundMatches);
           } catch (matchErr) {
             console.error("Erro ao buscar matches:", matchErr);
