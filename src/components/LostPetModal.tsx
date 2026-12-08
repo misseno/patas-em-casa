@@ -2,10 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
-  PenLine, Share2, CheckCircle2, AlertCircle, Loader2
+  PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Mic, MicOff
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
+import type { AiPrefill } from '../lib/petAiPrefill';
 import { BreedSelector } from './BreedSelector';
+import { useVoiceDictation } from '../lib/useVoiceDictation';
+import { VoiceTextInput } from './VoiceTextInput';
 
 // --- TIPOS ---
 interface FormData {
@@ -33,6 +36,7 @@ interface LostPetModalProps {
   onSuccess?: () => void;
   userId?: string;
   initialPhotos?: File[];
+  initialAi?: AiPrefill;
 }
 
 const CORES_OPCOES = ['Preto', 'Branco', 'Marrom', 'Amarelo', 'Caramelo', 'Cinza', 'Malhado', 'Ruivo'];
@@ -344,27 +348,11 @@ function Step2Base({ data, setData, onNext, onBack }: {
       </div>
 
       {/* Campo emocional */}
-      <div>
-        <label className="block text-xs font-bold uppercase tracking-widest mb-1.5 opacity-50">
-          O que ele significa pra você? <PenLine size={12} className="inline" />
-        </label>
-        <textarea
-          value={data.descEmocional}
-          onChange={e => setData(d => ({ ...d, descEmocional: cap(e.target.value) }))}
-          rows={4}
-          placeholder="Ele é como um filho e dorme comigo todos os dias. Desapareceu durante o passeio e estou desesperado..."
-          className="w-full p-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#2E4036]/30 transition-all resize-none"
-          style={{ backgroundColor: THEME.bg }}
-          maxLength={500}
-        />
-        <div className="flex justify-between mt-1">
-          {errors.descEmocional && <p className="text-xs text-[#CC5833] flex items-center gap-1"><AlertCircle size={12} />{errors.descEmocional}</p>}
-          <span className="text-xs opacity-30 ml-auto">{data.descEmocional.length}/500</span>
-        </div>
-        <p className="text-[11px] opacity-40 mt-1 italic leading-relaxed">
-          "Textos sinceros ajudam as pessoas nas ruas a sentirem a urgência." — equipe Patas em Casa
-        </p>
-      </div>
+      <LostVoiceDescriptionField
+        value={data.descEmocional}
+        onChange={val => setData(d => ({ ...d, descEmocional: cap(val) }))}
+        error={errors.descEmocional}
+      />
 
       {/* Botões */}
       <div className="flex gap-3">
@@ -513,12 +501,12 @@ function Step3Base({ data, setData, onNext, onBack }: {
         {data.localizacaoTipo === 'manual' && (
           <div className="space-y-3">
             <div className="relative">
-              <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 opacity-30" />
-              <input
+              <MapPin size={18} className="absolute left-4 top-5 opacity-30 z-10 pointer-events-none" />
+              <VoiceTextInput
                 value={data.enderecoManual}
-                onChange={e => setData(d => ({ ...d, enderecoManual: cap(e.target.value) }))}
+                onChangeValue={val => setData(d => ({ ...d, enderecoManual: cap(val) }))}
                 placeholder="Ex: Rua das Flores, 120 — Perto do Parque Ibirapuera"
-                className="w-full pl-11 pr-4 py-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#2E4036]/30 transition-all"
+                className="w-full pl-11 py-4 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#2E4036]/30 transition-all"
                 style={{ backgroundColor: THEME.bg }}
               />
             </div>
@@ -676,7 +664,7 @@ const STEP_TITLES = [
 ];
 
 // --- COMPONENTE PRINCIPAL ---
-export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos }: LostPetModalProps) {
+export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos, initialAi }: LostPetModalProps) {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [matches, setMatches] = useState<any[]>([]);
@@ -687,10 +675,15 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
   });
 
   useEffect(() => {
-    if (isOpen && initialPhotos && initialPhotos.length > 0) {
-      setData((d) => ({ ...d, fotos: initialPhotos.slice(0, 6) }));
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    setData((d) => ({
+      ...d,
+      fotos: initialPhotos && initialPhotos.length > 0 ? initialPhotos.slice(0, 6) : d.fotos,
+      especie: initialAi?.especie || d.especie,
+      raca: initialAi?.raca || d.raca,
+      cores: initialAi?.cores && initialAi.cores.length > 0 ? initialAi.cores : d.cores,
+    }));
+  }, [isOpen, initialPhotos, initialAi]);
 
   const handleNext = async () => {
     if (step === 2) {
@@ -798,5 +791,53 @@ export function LostPetModal({ isOpen, onClose, onSuccess, userId, initialPhotos
         </div>
       )}
     </AnimatePresence>
+  );
+}
+
+function LostVoiceDescriptionField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error?: string }) {
+  const [voiceErr, setVoiceErr] = useState<string | null>(null);
+  const { listening, toggle } = useVoiceDictation({
+    currentValue: value,
+    onResult: (v) => onChange(v.slice(0, 500)),
+    onError: setVoiceErr,
+  });
+
+  return (
+    <div>
+      <label className="block text-xs font-bold uppercase tracking-widest mb-1.5 opacity-50">
+        O que ele significa pra você? <PenLine size={12} className="inline" />
+      </label>
+      <div className="relative">
+        <textarea
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          rows={4}
+          placeholder={listening ? 'Ouvindo sua voz (somente texto)...' : 'Ele é como um filho e dorme comigo todos os dias. Desapareceu durante o passeio e estou desesperado...'}
+          className="w-full p-4 pr-12 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#2E4036]/30 transition-all resize-none"
+          style={{ backgroundColor: THEME.bg }}
+          maxLength={500}
+        />
+        <button
+          type="button"
+          onClick={() => { setVoiceErr(null); toggle(); }}
+          className={`absolute right-3 top-3 w-9 h-9 rounded-xl flex items-center justify-center transition-all shadow-sm ${
+            listening
+              ? 'bg-red-500 text-white animate-pulse'
+              : 'bg-white text-[#2E4036] hover:bg-[#CC5833] hover:text-white'
+          }`}
+          title={listening ? 'Parar ditado por voz' : 'Ditar texto por voz (sem gravar áudio)'}
+          aria-label={listening ? 'Parar ditado por voz' : 'Ditar texto por voz'}
+        >
+          {listening ? <MicOff size={16} /> : <Mic size={16} />}
+        </button>
+      </div>
+      <div className="flex justify-between mt-1">
+        {(error || voiceErr) && <p className="text-xs text-[#CC5833] flex items-center gap-1"><AlertCircle size={12} />{error || voiceErr}</p>}
+        <span className="text-xs opacity-30 ml-auto">{value.length}/500</span>
+      </div>
+      <p className="text-[11px] opacity-40 mt-1 italic leading-relaxed">
+        "Textos sinceros ajudam as pessoas nas ruas a sentirem a urgência." — equipe Patas em Casa
+      </p>
+    </div>
   );
 }

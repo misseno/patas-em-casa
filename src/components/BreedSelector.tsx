@@ -123,13 +123,14 @@ export const BreedSelector: React.FC<BreedSelectorProps> = ({
       <AnimatePresence>
         {showSuggestions && suggestions.length > 0 && (
           <motion.div
-            initial={{ opacity: 0, y: -10, scale: 0.98 }}
-            animate={{ opacity: 1, y: 5, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            className="absolute left-0 right-0 z-[200] bg-white rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.25)] border border-black/5 overflow-hidden ring-1 ring-black/5"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 4 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.12 }}
+            className="absolute left-0 right-0 z-[300] bg-white rounded-[2rem] shadow-[0_30px_90px_rgba(0,0,0,0.3)] border border-black/10 overflow-hidden"
           >
-            <div className="p-3">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 px-5 py-4">Sugestões Criativas</p>
+            <div className="p-3 bg-white">
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-stone-400 px-4 py-2">Raças sugeridas</p>
               <div className="space-y-1">
                 {suggestions.map((s) => (
                   <button

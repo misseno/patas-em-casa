@@ -3,10 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ArrowRight, ArrowLeft, Camera, MapPin, Navigation,
   PenLine, Share2, CheckCircle2, AlertCircle, Loader2, Tag,
-  Plus, Minus, ChevronDown, ChevronUp, Sparkles
+  Plus, Minus, ChevronDown, ChevronUp, Sparkles, Mic, MicOff
 } from 'lucide-react';
 import { PetService } from '../lib/PetService';
 import { BreedSelector } from './BreedSelector';
+import { useVoiceDictation } from '../lib/useVoiceDictation';
+import { VoiceTextInput } from './VoiceTextInput';
 
 // --- TIPOS ---
 interface FormData {
@@ -348,7 +350,6 @@ function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
             className="w-full p-4 pr-32 rounded-2xl outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30 transition-all" 
             style={{ backgroundColor: THEME.bg }} 
           />
-
           <div className="absolute right-2 flex items-center gap-2">
             {data.fotoPlaquinha ? (
               <div className="flex items-center gap-1.5 bg-white py-1 px-2 rounded-xl shadow-sm border border-[#06D6A0]/40">
@@ -361,11 +362,11 @@ function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
                   className="p-1 rounded-full text-black/40 hover:text-black hover:bg-black/5 transition-colors"
                   title="Remover foto da plaquinha"
                 >
-                  <X size={12} />
+                  <X size={13} />
                 </button>
               </div>
             ) : (
-              <button 
+              <button
                 type="button"
                 onClick={() => {
                   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
@@ -375,7 +376,7 @@ function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
                     tagGalleryInputRef.current?.click();
                   }
                 }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#06D6A0]/15 text-[#2E4036] hover:bg-[#06D6A0]/30 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center gap-1.5 bg-white hover:bg-[#06D6A0]/15 text-[#2E4036] px-2.5 py-2 rounded-xl shadow-sm border border-black/10 transition-colors"
                 title="Tirar foto da plaquinha com o nome"
               >
                 <Camera size={14} className="text-[#06D6A0]" />
@@ -479,7 +480,10 @@ function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
       </Field>
 
       <Field label="Descreva como ele está">
-        <textarea value={data.comportamento} onChange={e => setData((d: any) => ({ ...d, comportamento: cap(e.target.value) }))} rows={2} placeholder="Ex: Está assustado mas é dócil. Tem uma coleira azul..." className="w-full p-3 rounded-2xl outline-none text-sm font-medium resize-none shadow-inner" style={{ backgroundColor: THEME.bg }} />
+        <VoiceDescriptionBox
+          value={data.comportamento}
+          onChange={(val) => setData((d: any) => ({ ...d, comportamento: cap(val) }))}
+        />
       </Field>
 
       <button onClick={() => validate() && onNext()} className="w-full py-4 rounded-full text-white font-bold shadow-lg transition-transform hover:scale-[1.02]" style={{ backgroundColor: THEME.primary }}>Próximo: Onde ele está <ArrowRight size={18} className="inline ml-2" /></button>
@@ -488,6 +492,44 @@ function Step1Base({ data, setData, onNext, aiPrefilled }: any) {
 }
 
 const Step1 = React.memo(Step1Base);
+
+function VoiceDescriptionBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [voiceErr, setVoiceErr] = useState<string | null>(null);
+  const { listening, toggle } = useVoiceDictation({
+    currentValue: value,
+    onResult: onChange,
+    onError: setVoiceErr,
+  });
+
+  return (
+    <div className="space-y-1.5">
+      <div className="relative">
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          rows={2}
+          placeholder={listening ? 'Ouvindo sua voz...' : 'Ex: Está assustado mas é dócil. Tem uma coleira azul...'}
+          className="w-full p-3 pr-12 rounded-2xl outline-none text-sm font-medium resize-none shadow-inner"
+          style={{ backgroundColor: THEME.bg }}
+        />
+        <button
+          type="button"
+          onClick={() => { setVoiceErr(null); toggle(); }}
+          className={`absolute right-2.5 top-2.5 w-9 h-9 rounded-xl flex items-center justify-center transition-all shadow-sm ${
+            listening
+              ? 'bg-red-500 text-white animate-pulse'
+              : 'bg-white text-[#2E4036] hover:bg-[#CC5833] hover:text-white'
+          }`}
+          title={listening ? 'Parar ditado por voz' : 'Ditar descrição por voz (grátis)'}
+          aria-label={listening ? 'Parar ditado por voz' : 'Ditar descrição por voz'}
+        >
+          {listening ? <MicOff size={16} /> : <Mic size={16} />}
+        </button>
+      </div>
+      {voiceErr && <p className="text-[11px] text-[#CC5833] font-medium">{voiceErr}</p>}
+    </div>
+  );
+}
 
 // --- ETAPA 2: LOCAL E ABRIGO ---
 function Step2Base({ data, setData, onNext, onBack, isSubmitting }: any) {
@@ -568,11 +610,11 @@ function Step2Base({ data, setData, onNext, onBack, isSubmitting }: any) {
             {gpsError && <p className="text-[10px] text-red-500 font-bold mt-2">{gpsError}</p>}
           </div>
         ) : (
-          <input 
-            value={data.enderecoManual} 
-            onChange={e => setData((d: any) => ({ ...d, enderecoManual: e.target.value }))} 
-            placeholder="Ex: Av. Paulista, 1000 - Perto do MASP" 
-            className="w-full p-4 rounded-2xl bg-[#F2F0E9] outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30 transition-all shadow-inner" 
+          <VoiceTextInput
+            value={data.enderecoManual}
+            onChangeValue={val => setData((d: any) => ({ ...d, enderecoManual: val }))}
+            placeholder="Ex: Av. Paulista, 1000 - Perto do MASP"
+            className="w-full p-4 rounded-2xl bg-[#F2F0E9] outline-none text-sm font-medium focus:ring-2 focus:ring-[#06D6A0]/30 transition-all shadow-inner"
           />
         )}
       </Field>

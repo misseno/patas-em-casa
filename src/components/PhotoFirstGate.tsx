@@ -16,6 +16,7 @@ interface PhotoFirstGateProps {
   isAnalyzing: boolean;
   result?: PhotoGateResult | null;
   isPublishing?: boolean;
+  publishError?: string | null;
   onClose: () => void;
   onFiles: (files: File[]) => void;
   onCompleteDetails?: () => void;
@@ -28,7 +29,7 @@ const TITLES: Record<PhotoGateFlow, { title: string; sub: string; accent: string
 };
 
 export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
-  isOpen, flow, isAnalyzing, result, isPublishing, onClose, onFiles, onCompleteDetails, onQuickPublish,
+  isOpen, flow, isAnalyzing, result, isPublishing, publishError, onClose, onFiles, onCompleteDetails, onQuickPublish,
 }) => {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
@@ -90,9 +91,19 @@ export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
           </div>
         ) : result && preview ? (
           <div>
+            {!isPublishing && (
+              <button onClick={onClose} aria-label="Fechar" className="absolute top-5 right-5 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+                <X size={16} />
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-3 bg-green-100 text-green-700">
               <CheckCircle2 size={12} /> Foto analisada
             </span>
+            {publishError && (
+              <div className="mb-3 px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                {publishError}
+              </div>
+            )}
             <div className="flex gap-4 items-center mb-4">
               <img src={preview} alt="Pet" className="w-20 h-20 rounded-2xl object-cover border-2" style={{ borderColor: cfg.accent }} />
               <div className="flex-1">
@@ -130,7 +141,7 @@ export const PhotoFirstGate: React.FC<PhotoFirstGateProps> = ({
                   className="w-full py-4 rounded-full text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 mb-3"
                   style={{ backgroundColor: cfg.accent }}
                 >
-                  Informar nome e contato <ArrowRight size={16} />
+                  Informar nome e detalhes <ArrowRight size={16} />
                 </button>
                 <button
                   onClick={onQuickPublish}

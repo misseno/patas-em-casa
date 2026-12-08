@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Lock, Send, Camera, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { ShieldCheck, Lock, Send, Camera, CheckCircle2, AlertTriangle, Loader2, Mic, MicOff } from 'lucide-react';
 import {
   ChatService,
   type ChatRole,
   type MatchMessage,
   type MatchSession,
 } from '../lib/ChatService';
+import { useVoiceDictation } from '../lib/useVoiceDictation';
 
 interface SecureMatchChatProps {
   matchKey: string;
@@ -32,6 +33,12 @@ export const SecureMatchChat: React.FC<SecureMatchChatProps> = ({
   const [validating, setValidating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const { listening, toggle: toggleVoiceDictation } = useVoiceDictation({
+    currentValue: text,
+    onResult: (val) => setText(val),
+    onError: (msg) => setWarning(msg),
+  });
 
   useEffect(() => {
     let active = true;
@@ -269,6 +276,20 @@ export const SecureMatchChat: React.FC<SecureMatchChatProps> = ({
         >
           <Camera size={16} />
         </button>
+        <button
+          type="button"
+          onClick={toggleVoiceDictation}
+          disabled={sending}
+          className={`px-3 min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition ${
+            listening
+              ? 'bg-red-500 text-white animate-pulse'
+              : 'bg-white/10 hover:bg-white/20 text-white'
+          }`}
+          title={listening ? 'Parar ditado por voz' : 'Ditar mensagem por voz (texto gratuito)'}
+          aria-label={listening ? 'Parar ditado por voz' : 'Ditar mensagem por voz'}
+        >
+          {listening ? <MicOff size={16} /> : <Mic size={16} />}
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -283,7 +304,7 @@ export const SecureMatchChat: React.FC<SecureMatchChatProps> = ({
             setText(e.target.value);
             if (warning) setWarning(null);
           }}
-          placeholder="Mensagem segura (sem telefone/e-mail)..."
+          placeholder={listening ? 'Ouvindo sua voz...' : 'Digite ou dite por voz...'}
           className="flex-1 bg-white/10 border border-white/10 rounded-xl px-3 py-2 min-h-[44px] text-xs text-white placeholder-stone-400 outline-none focus:border-[#CC5833]"
         />
         <button

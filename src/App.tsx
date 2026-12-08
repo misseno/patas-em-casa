@@ -6,7 +6,7 @@ import { AuthModal } from './components/AuthModal';
 import { ReunionMap } from './components/ReunionMap';
 import { PhotoFirstGate, type PhotoGateFlow } from './components/PhotoFirstGate';
 import { prefillFromPhoto, type AiPrefill } from './lib/petAiPrefill';
-import { SinalDeLuzOverlay } from './components/SinalDeLuzOverlay';
+import { SinalDeLuzOverlay, type MatchCandidateItem } from './components/SinalDeLuzOverlay';
 import { NotificationToast, type Notification } from './components/NotificationToast';
 import { PetService, getMyPetIds, getMyFoundPetIds } from './lib/PetService';
 import { GamerHudHeader } from './components/GamerHudHeader';
@@ -115,7 +115,7 @@ const App: React.FC = () => {
   const [showReunionMap, setShowReunionMap] = useState(false);
   const [pets, setPets] = useState<any[]>([]);
   const [showSinalDeLuz, setShowSinalDeLuz] = useState(false);
-  const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any, similarityPct?: number } | null>(null);
+  const [matchInfo, setMatchInfo] = useState<{ tutor: any, encontrado: any, similarityPct?: number, candidates?: MatchCandidateItem[] } | null>(null);
   // Fluxo foto-primeiro
   const [photoGateOpen, setPhotoGateOpen] = useState(false);
   const [photoGateFlow, setPhotoGateFlow] = useState<PhotoGateFlow>('found');
@@ -124,6 +124,7 @@ const App: React.FC = () => {
   const [prefillAi, setPrefillAi] = useState<AiPrefill | undefined>(undefined);
   const [gateResult, setGateResult] = useState<{ photos: File[]; ai?: AiPrefill } | null>(null);
   const [isPublishingQuick, setIsPublishingQuick] = useState(false);
+  const [quickPublishError, setQuickPublishError] = useState<string | null>(null);
   // Matches dispensados pelo tutor ("Não é ele") — persistem no dispositivo.
   const [dismissed, setDismissed] = useState<string[]>(() => {
     try {
@@ -157,6 +158,19 @@ const App: React.FC = () => {
     setNotifications(prev => prev.filter(n => n.id !== id));
   };
 
+  const formatRelativeTime = (iso?: string) => {
+    if (!iso) return 'Recente';
+    const diffMs = Date.now() - new Date(iso).getTime();
+    if (!Number.isFinite(diffMs) || diffMs < 0) return 'Agora';
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 2) return 'Agora';
+    if (mins < 60) return `Há ${mins} min`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `Há ${hours}h`;
+    const days = Math.floor(hours / 24);
+    return days === 1 ? 'Ontem' : `Há ${days} dias`;
+  };
+
   // Carregar dados reais do Supabase
   const mapDbPet = (p: any) => {
     let statusType = p.type;
@@ -183,7 +197,8 @@ const App: React.FC = () => {
       status: statusType,
       loc: p.location?.address || 'Localização não informada',
       location: p.location || { lat: -23.5505, lng: -46.6333 }, // Fallback para SP
-      time: 'Recente',
+      created_at: p.created_at,
+      time: formatRelativeTime(p.created_at),
       img: p.images?.[0] || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&q=80',
       images: p.images || [],
       tagImg: p.images && p.images.length > 1 ? p.images[p.images.length - 1] : null,
@@ -211,18 +226,37 @@ const App: React.FC = () => {
   const petsRef = useRef<any[]>([]);
   useEffect(() => { petsRef.current = pets; }, [pets]);
 
-  // Heurística sem perda: mesmo motor nos dois sentidos (texto + distância).
-  // O embedding visual (85%) continua no submit; aqui o realtime alerta na hora.
+  // Heurística com análise de espécie, raça, distância (<= 15km) e recência (data da postagem).
   const isPotentialMatch = (lost: any, found: any) => {
     if (!lost?.location || !found?.location) return false;
     if (lost.especie && found.especie && lost.especie !== found.especie) return false;
     const lb = (lost.breed || '').toLowerCase(), fb = (found.breed || '').toLowerCase();
     const generic = (b: string) => !b || b.includes('srd') || b.includes('não sei') || b.includes('nao sei');
     if (!generic(lb) && !generic(fb) && lb !== fb) return false;
-    const dLat = (lost.location.lat || 0) - (found.location.lat || 0);
-    const dLng = (lost.location.lng || 0) - (found.location.lng || 0);
-    const km = Math.sqrt(dLat * dLat + dLng * dLng) * 111;
-    return km <= 15;
+
+    // Recência: descarta avistamentos muito antigos (> 30 dias) ou mais de 7 dias anteriores ao sumiço.
+    if (found.created_at) {
+      const foundTs = new Date(found.created_at).getTime();
+      const daysOld = (Date.now() - foundTs) / 86400000;
+      if (daysOld > 30) return false;
+      if (lost.created_at) {
+        const lostTs = new Date(lost.created_at).getTime();
+        if (lostTs - foundTs > 7 * 86400000) return false;
+      }
+    }
+
+    return kmBetween(lost, found) <= 15;
+  };
+
+  // Pontuação combinada: Similaridade IA (0.55) + Recência (0.25) + Proximidade (0.20)
+  const scoreMatch = (a: any, b: any, aiSim?: number) => {
+    const simScore = typeof aiSim === 'number' ? aiSim : 0.85;
+    const distKm = Math.min(15, kmBetween(a, b));
+    const distScore = 1 - distKm / 15;
+    const refIso = b?.created_at || a?.created_at;
+    const hoursOld = refIso ? Math.max(0, (Date.now() - new Date(refIso).getTime()) / 3600000) : 12;
+    const recencyScore = Math.max(0, 1 - hoursOld / (24 * 14));
+    return simScore * 0.55 + recencyScore * 0.25 + distScore * 0.20;
   };
 
   useEffect(() => {
@@ -325,6 +359,7 @@ const App: React.FC = () => {
     setPrefillAi(undefined);
     setGateResult(null);
     setIsPublishingQuick(false);
+    setQuickPublishError(null);
     setPhotoGateFlow(flow);
     setIsAnalyzingPhoto(false);
     setPhotoGateOpen(true);
@@ -355,6 +390,7 @@ const App: React.FC = () => {
   const handleQuickPublish = async () => {
     if (!gateResult?.photos?.length) return;
     setIsPublishingQuick(true);
+    setQuickPublishError(null);
     try {
       let lat = 0, lng = 0, address = '';
       try {
@@ -380,44 +416,63 @@ const App: React.FC = () => {
         status: 'active',
       }, gateResult.photos);
       await loadPets();
-      const created = mapDbPet(res?.data?.[0] ?? { id: `tmp-${Date.now()}`, type, name, breed: ai?.raca || '', species: ai?.especie || 'outro', description: '', images: [], location: { lat, lng, address }, status: 'active' });
+      const created = mapDbPet(res?.data?.[0] ?? { id: `tmp-${Date.now()}`, type, name, breed: ai?.raca || '', species: ai?.especie || 'outro', description: '', images: [], location: { lat, lng, address }, status: 'active', created_at: new Date().toISOString() });
 
-      // Match em background: IA (vetor) com fallback heurístico — publica primeiro, avisa depois.
+      // Match em background: IA (vetor) + fallback heurístico, ranqueado por IA + Recência + Distância.
       const isLostPub = type === 'lost';
       const wanted = isLostPub ? ['spotted', 'rescued', 'found'] : ['lost'];
-      let matchList: any[] = [];
-      let topSimilarityPct: number | undefined = undefined;
+      const candidateMap = new Map<string, MatchCandidateItem>();
+
       try {
         if (res?.embedding) {
           const rawMatches = await PetService.findMatches(res.embedding, lat, lng, 0.85, isLostPub ? 'found' : 'lost');
-          if (rawMatches?.[0]?.similarity) {
-            topSimilarityPct = Math.round(rawMatches[0].similarity * 100);
+          for (const m of rawMatches) {
+            const mapped = mapDbPet(m);
+            if (String(mapped.id) === String(created.id)) continue;
+            candidateMap.set(String(mapped.id), {
+              pet: mapped,
+              similarityPct: m?.similarity ? Math.round(m.similarity * 100) : undefined,
+              distanceKm: typeof m?.distancia_km === 'number' ? m.distancia_km : kmBetween(created, mapped),
+            });
           }
-          matchList = rawMatches.map(mapDbPet);
         }
       } catch { /* cai no heurístico */ }
-      if (matchList.length === 0) {
-        matchList = petsRef.current
-          .filter((p) => wanted.includes(p.status) && p.id !== created.id)
-          .filter((p) => (isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created)))
-          .slice(0, 3);
+
+      for (const p of petsRef.current) {
+        if (!wanted.includes(p.status) || String(p.id) === String(created.id)) continue;
+        const ok = isLostPub ? isPotentialMatch(created, p) : isPotentialMatch(p, created);
+        if (ok && !candidateMap.has(String(p.id))) {
+          candidateMap.set(String(p.id), {
+            pet: p,
+            distanceKm: kmBetween(created, p),
+          });
+        }
       }
-      if (matchList.length > 0) {
-        const other = matchList[0];
+
+      const rankedCandidates = Array.from(candidateMap.values()).sort(
+        (a, b) =>
+          scoreMatch(created, b.pet, b.similarityPct ? b.similarityPct / 100 : undefined) -
+          scoreMatch(created, a.pet, a.similarityPct ? a.similarityPct / 100 : undefined)
+      );
+
+      if (rankedCandidates.length > 0) {
+        const top = rankedCandidates[0];
         setMatchInfo(
           isLostPub
-            ? { tutor: created, encontrado: other, similarityPct: topSimilarityPct }
-            : { tutor: other, encontrado: created, similarityPct: topSimilarityPct }
+            ? { tutor: created, encontrado: top.pet, similarityPct: top.similarityPct, candidates: rankedCandidates }
+            : { tutor: top.pet, encontrado: created, similarityPct: top.similarityPct, candidates: rankedCandidates }
         );
         addNotification({
-          title: isLostPub ? 'Possível correspondência! 🐾' : 'Possível tutor encontrado! 🐾',
+          title: isLostPub
+            ? `${rankedCandidates.length > 1 ? `${rankedCandidates.length} possíveis pistas!` : 'Possível correspondência!'} 🐾`
+            : 'Possível tutor encontrado! 🐾',
           message: isLostPub
-            ? `Um pet parecido com ${created.name} foi avistado. Ver?`
-            : `${other.name} está sendo procurado. Ver?`,
+            ? `Encontramos avistamentos parecidos com ${created.name}. Ver agora?`
+            : `${top.pet.name} está sendo procurado na região. Ver?`,
           type: 'match',
           duration: 9000,
         });
-        setTimeout(() => setShowSinalDeLuz(true), 1200);
+        setTimeout(() => setShowSinalDeLuz(true), 800);
       } else {
         addNotification({
           title: 'Publicado!',
@@ -432,7 +487,9 @@ const App: React.FC = () => {
       setPrefillPhotos([]);
     } catch (err: any) {
       console.error('[quick-publish]', err);
-      addNotification({ title: 'Erro', message: `Não foi possível publicar (${err?.message || 'tente completar os detalhes'}).`, type: 'info' });
+      const msg = `Não foi possível publicar agora (${err?.message || 'tente completar os detalhes'}).`;
+      setQuickPublishError(msg);
+      addNotification({ title: 'Erro', message: msg, type: 'info' });
     } finally {
       setIsPublishingQuick(false);
     }
@@ -473,9 +530,9 @@ const App: React.FC = () => {
       
 
 
-      <LostPetModal isOpen={showLostModal} onClose={() => { setShowLostModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} />
+      <LostPetModal isOpen={showLostModal} onClose={() => { setShowLostModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} initialAi={prefillAi} />
       <FoundPetModal isOpen={showFoundModal} onClose={() => { setShowFoundModal(false); setPrefillPhotos([]); }} onSuccess={handleActionSuccess} userId={currentUser?.id} initialPhotos={prefillPhotos} initialAi={prefillAi} />
-      <PhotoFirstGate isOpen={photoGateOpen} flow={photoGateFlow} isAnalyzing={isAnalyzingPhoto} result={gateResult} isPublishing={isPublishingQuick} onClose={() => setPhotoGateOpen(false)} onFiles={handleGateFiles} onCompleteDetails={handleCompleteDetails} onQuickPublish={handleQuickPublish} />
+      <PhotoFirstGate isOpen={photoGateOpen} flow={photoGateFlow} isAnalyzing={isAnalyzingPhoto} result={gateResult} isPublishing={isPublishingQuick} publishError={quickPublishError} onClose={() => setPhotoGateOpen(false)} onFiles={handleGateFiles} onCompleteDetails={handleCompleteDetails} onQuickPublish={handleQuickPublish} />
 
       <AnimatePresence>
         {showReunionMap && (
@@ -498,16 +555,19 @@ const App: React.FC = () => {
       <SinalDeLuzOverlay 
         isOpen={showSinalDeLuz}
         similarityPct={matchInfo?.similarityPct}
+        candidates={matchInfo?.candidates}
         onClose={() => setShowSinalDeLuz(false)}
-        onConfirm={() => {
+        onConfirm={(chosenPet) => {
           setShowSinalDeLuz(false);
-          if (matchInfo) {
-            setSelectedPet(matchInfo.encontrado);
-            setTimeout(() => setShowReunionMap(true), 600);
+          const target = chosenPet || matchInfo?.encontrado;
+          if (target) {
+            setSelectedPet(target);
+            setTimeout(() => setShowReunionMap(true), 400);
           }
         }}
-        onReject={() => {
-          if (matchInfo) dismissMatch(matchInfo.tutor.id, matchInfo.encontrado.id);
+        onReject={(rejectedPet) => {
+          const target = rejectedPet || matchInfo?.encontrado;
+          if (matchInfo && target) dismissMatch(matchInfo.tutor.id, target.id);
           setShowSinalDeLuz(false);
         }}
         petTutor={matchInfo?.tutor || { name: 'Seu Pet', img: '' }}
@@ -526,7 +586,7 @@ const App: React.FC = () => {
       />
 
       {/* CONTEÚDO PRINCIPAL */}
-      <main className="pt-6 pb-28 px-4 sm:px-6">
+      <main className="pt-6 pb-36 px-4 sm:px-6">
         
         {view === 'home' && !selectedPet && (
           <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">

@@ -423,10 +423,10 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({
 
         <div className="flex-1 overflow-y-auto p-5 md:p-8 space-y-6">
           
-          {/* HEADER DA MISSÃO */}
+          {/* HEADER DA ROTA */}
           <div className="space-y-1">
             <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30 inline-block">
-              Missão de Reencontro
+              Rota de Reencontro
             </span>
             <h3 className="text-2xl md:text-3xl font-black text-white tracking-tight">
               {pet.name}
@@ -436,35 +436,48 @@ export const ReunionMap: React.FC<ReunionMapProps> = ({
             </p>
           </div>
 
-          {/* BOTÕES DE ENERGIA POSITIVA / TORCIDA */}
+          {/* BOAS VIBRAÇÕES (SOMENTE CORAÇÕES POSITIVOS — CURTIR, NUNCA DESCURTIR) */}
           <div className="space-y-2">
-            <p className="text-[10px] font-black uppercase tracking-wider text-stone-400">
-              Enviar Energia Positiva para o Resgate:
-            </p>
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                Enviar Boas Vibrações:
+              </p>
+              <span className="text-[11px] font-bold text-rose-300">
+                ❤️ {communityCount} corações
+              </span>
+            </div>
             <div className="grid grid-cols-4 gap-2">
               <button 
+                type="button"
                 onClick={() => sendCheer('❤️', 'Amor enviado!')}
+                aria-label="Curtir com coração vermelho"
                 className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-red-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
               >
                 ❤️
               </button>
               <button 
-                onClick={() => sendCheer('🙌', 'Força na busca!')}
-                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-amber-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+                type="button"
+                onClick={() => sendCheer('🧡', 'Carinho enviado!')}
+                aria-label="Curtir com coração laranja"
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-orange-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
               >
-                🙌
+                🧡
               </button>
               <button 
-                onClick={() => sendCheer('✨', 'Muita fé!')}
+                type="button"
+                onClick={() => sendCheer('💚', 'Esperança enviada!')}
+                aria-label="Curtir com coração verde"
                 className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-emerald-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
               >
-                ✨
+                💚
               </button>
               <button 
-                onClick={() => sendCheer('👏', 'Parabéns Herói!')}
-                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-blue-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
+                type="button"
+                onClick={() => sendCheer('💛', 'Luz enviada!')}
+                aria-label="Curtir com coração amarelo"
+                className="min-h-[44px] rounded-2xl bg-white/5 hover:bg-amber-500/20 border border-white/10 text-center font-bold text-base transition active:scale-95 flex items-center justify-center"
               >
-                👏
+                💛
               </button>
             </div>
           </div>

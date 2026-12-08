@@ -54,62 +54,82 @@ const saveMockPets = (pets: Pet[]) => {
   localStorage.setItem('patas_em_casa_mock_pets', JSON.stringify(pets));
 };
 
+const filesToDataUrls = (files: File[]): Promise<string[]> =>
+  Promise.all(
+    files.map(
+      (file) =>
+        new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(file);
+        })
+    )
+  );
+
+const isNetworkFailure = (err: any) =>
+  /failed to fetch|network|storageunknownerror|fetch|timeout/i.test(
+    String(err?.message || err?.name || err || '')
+  );
+
 export const PetService = {
-  // FAZER UPLOAD DE IMAGENS
+  // FAZER UPLOAD DE IMAGENS (com fallback automático para DataURL se o Storage falhar)
   async uploadImages(files: File[]): Promise<string[]> {
     if (IS_MOCK_MODE) {
-      // No modo mock, convertemos os arquivos para ObjectURLs ou base64 simulados
-      return Promise.all(
-        files.map(
-          (file) =>
-            new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onloadend = () => resolve(reader.result as string);
-              reader.readAsDataURL(file);
-            })
-        )
-      );
+      return filesToDataUrls(files);
     }
 
     const urls: string[] = [];
-    for (const file of files) {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `pets/${fileName}`;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      try {
+        const fileExt = file.name.split('.').pop() || 'jpg';
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`;
+        const filePath = `pets/${fileName}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from('pet-images')
-        .upload(filePath, file);
+        const { error: uploadError } = await supabase.storage
+          .from('pet-images')
+          .upload(filePath, file);
 
-      if (uploadError) {
-        console.error('Erro no upload:', uploadError);
-        continue;
+        if (uploadError) throw uploadError;
+
+        const { data } = supabase.storage
+          .from('pet-images')
+          .getPublicUrl(filePath);
+
+        urls.push(data.publicUrl);
+      } catch (uploadError) {
+        console.warn('Upload remoto indisponível, usando fallback local:', uploadError);
+        const [localUrl] = await filesToDataUrls([file]);
+        if (localUrl) urls.push(localUrl);
       }
-
-      const { data } = supabase.storage
-        .from('pet-images')
-        .getPublicUrl(filePath);
-
-      urls.push(data.publicUrl);
     }
-    
+
     return urls;
   },
 
-  // BUSCAR TODOS OS PETS
+  // BUSCAR TODOS OS PETS (mescla/fallback para localStorage se o Supabase estiver fora)
   async getAll(): Promise<Pet[]> {
     if (IS_MOCK_MODE) {
-      console.log('Modo Mock Ativo: Carregando pets do localStorage...');
       return getMockPets();
     }
-    
-    const { data, error } = await supabase
-      .from('pets')
-      .select('*')
-      .order('created_at', { ascending: false });
 
-    if (error) throw error;
-    return data || [];
+    try {
+      const { data, error } = await supabase
+        .from('pets')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      const remote = data || [];
+      const local = getMockPets();
+      if (local.length === 0) return remote;
+      const remoteIds = new Set(remote.map((r: any) => String(r.id)));
+      const localOnly = local.filter((l) => !remoteIds.has(String(l.id)));
+      return [...localOnly, ...remote];
+    } catch (err) {
+      console.warn('Supabase indisponível no getAll, usando localStorage:', err);
+      return getMockPets();
+    }
   },
 
   // CRIAR UM NOVO REPORTE (PERDI/ACHEI) E GERAR EMBEDDING DE IA
@@ -136,8 +156,7 @@ export const PetService = {
       return v.map((x) => x / n);
     })();
 
-    if (IS_MOCK_MODE) {
-      console.log('Modo Mock Ativo: Gravando novo pet localmente...');
+    const saveLocally = () => {
       const mockPets = getMockPets();
       const newPet: Pet = {
         ...petData,
@@ -146,36 +165,47 @@ export const PetService = {
         images: imageUrls,
         status: 'active'
       };
-      
-      // Simulando a gravação com o embedding
       (newPet as any).embedding = fullEmbedding;
-      
       mockPets.unshift(newPet);
       saveMockPets(mockPets);
       saveMyPetId(newPet.id, petData.type);
-      return { success: true, data: [newPet], embedding: fullEmbedding };
+      return { success: true, data: [newPet], embedding: fullEmbedding, localFallback: true };
+    };
+
+    if (IS_MOCK_MODE) {
+      return saveLocally();
     }
 
-    // 3. Salvar no Banco Real. O setup antigo usa VECTOR(384) e a produção usa
-    // VECTOR(512): tenta 512 → 384 → sem vetor. Publicação nunca é barrada pelo vetor.
+    // 3. Salvar no Banco Real. Se a rede/Supabase falhar, salva localmente sem perder o reporte.
     const baseRow: any = { ...petData, images: imageUrls };
     const candidates: Array<number[] | null> = [fullEmbedding, emb384, null];
     let lastError: any = null;
-    for (const emb of candidates) {
-      const { data, error } = await supabase
-        .from('pets')
-        .insert([{ ...baseRow, embedding: emb }])
-        .select();
-      if (!error) {
-        const newId = (data as any)?.[0]?.id;
-        if (newId) saveMyPetId(newId, petData.type);
-        return { success: true, data, embedding: fullEmbedding };
+    try {
+      for (const emb of candidates) {
+        const { data, error } = await supabase
+          .from('pets')
+          .insert([{ ...baseRow, embedding: emb }])
+          .select();
+        if (!error) {
+          const newId = (data as any)?.[0]?.id;
+          if (newId) saveMyPetId(newId, petData.type);
+          return { success: true, data, embedding: fullEmbedding };
+        }
+        if (isNetworkFailure(error)) {
+          console.warn('[PetService] Rede indisponível ao salvar, usando fallback local:', error.message);
+          return saveLocally();
+        }
+        if (!/dimension/i.test(error.message || '')) throw error;
+        lastError = error;
+        console.warn('[PetService] retry insert sem vetor 512:', error.message);
       }
-      if (!/dimension/i.test(error.message || '')) throw error;
-      lastError = error;
-      console.warn('[PetService] retry insert sem vetor 512:', error.message);
+    } catch (err) {
+      if (isNetworkFailure(err)) {
+        console.warn('[PetService] Falha de fetch ao criar pet, salvando localmente:', err);
+        return saveLocally();
+      }
+      throw err;
     }
-    // Última tentativa já foi com null; se falhou por dimensão, algo mudou no schema.
     throw lastError;
   },
 
@@ -190,41 +220,38 @@ export const PetService = {
       return t === 'found' || t === 'spotted' || t === 'rescued';
     };
     
-    if (IS_MOCK_MODE) {
-      console.log('Modo Mock Ativo: Calculando similaridade localmente...');
+    const findLocalMatches = () => {
       const mockPets = getMockPets();
-      
-      // Simula a distância e similaridade de cosseno básica para mock (se houver embeddings salvos)
-      const matches = mockPets
+      return mockPets
         .map(pet => {
           const petEmbedding = (pet as any).embedding;
-          let similarity = 0.90; // Default alto para demonstração caso não tenha embedding
-          
+          let similarity = 0;
+
           if (embedding && petEmbedding && embedding.length === petEmbedding.length) {
-            // Calcula similaridade de cosseno (produto escalar se normalizado)
             let dotProduct = 0;
             for (let i = 0; i < embedding.length; i++) {
               dotProduct += embedding[i] * petEmbedding[i];
             }
             similarity = dotProduct;
           }
-          
-          // Calcula distância linear simples
-          const dLat = pet.location.lat - lat;
-          const dLng = pet.location.lng - lng;
-          const distancia_km = Math.sqrt(dLat * dLat + dLng * dLng) * 111; // 1 grau aproximado a 111km
-          
+
+          const dLat = (pet.location?.lat || 0) - lat;
+          const dLng = (pet.location?.lng || 0) - lng;
+          const distancia_km = Math.sqrt(dLat * dLat + dLng * dLng) * 111;
+
           return {
             ...pet,
             similarity,
             distancia_km
           };
         })
-        .filter(p => isWanted(p.type) && p.similarity > matchThreshold && p.distancia_km <= 15)
+        .filter(p => isWanted(p.type) && p.status !== 'resolved' && p.similarity >= matchThreshold && p.distancia_km <= 15)
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, 5);
+    };
 
-      return matches;
+    if (IS_MOCK_MODE) {
+      return findLocalMatches();
     }
     
     // Chama a função matemática no Supabase (tenta 512, cai para 384 se o schema for antigo).
@@ -237,24 +264,29 @@ export const PetService = {
       lng_atual: lng
     });
 
-    let { data: matches, error } = await tryRpc(embedding);
-    if (error && /dimension/i.test(error.message || '') && embedding.length !== 384) {
-      const v = embedding.slice(0, 384);
-      const n = Math.hypot(...v) || 1;
-      ({ data: matches, error } = await tryRpc(v.map((x) => x / n)));
-    }
+    try {
+      let { data: matches, error } = await tryRpc(embedding);
+      if (error && /dimension/i.test(error.message || '') && embedding.length !== 384) {
+        const v = embedding.slice(0, 384);
+        const n = Math.hypot(...v) || 1;
+        ({ data: matches, error } = await tryRpc(v.map((x) => x / n)));
+      }
 
-    if (error) {
-      console.error("Erro ao buscar matches:", error);
-      throw error;
+      if (error) throw error;
+      const remoteMatches = (matches || []).filter((m: any) => isWanted(m.type));
+      const localMatches = findLocalMatches();
+      if (localMatches.length === 0) return remoteMatches;
+      const seen = new Set(remoteMatches.map((m: any) => String(m.id)));
+      return [...remoteMatches, ...localMatches.filter((l) => !seen.has(String(l.id)))].slice(0, 5);
+    } catch (err) {
+      console.warn('Fallback local no findMatches:', err);
+      return findLocalMatches();
     }
-
-    return (matches || []).filter((m: any) => isWanted(m.type));
   },
 
   // MARCAR PET COMO REENCONTRADO (FINAL FELIZ)
   async markReunited(id: string) {
-    if (IS_MOCK_MODE) {
+    const updateLocally = () => {
       const mockPets = getMockPets();
       const updated = mockPets.map((p) =>
         String(p.id) === String(id)
@@ -263,14 +295,23 @@ export const PetService = {
       );
       saveMockPets(updated);
       return { success: true };
+    };
+
+    if (IS_MOCK_MODE) {
+      return updateLocally();
     }
 
-    const { error } = await supabase
-      .from('pets')
-      .update({ status: 'resolved' })
-      .eq('id', id);
+    try {
+      const { error } = await supabase
+        .from('pets')
+        .update({ status: 'resolved' })
+        .eq('id', id);
 
-    if (error) throw error;
-    return { success: true };
+      if (error) throw error;
+      updateLocally();
+      return { success: true };
+    } catch {
+      return updateLocally();
+    }
   }
 };

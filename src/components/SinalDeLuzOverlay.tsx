@@ -1,13 +1,26 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, ArrowRight, Heart, X, CheckCircle2, ShieldCheck, MapPin } from 'lucide-react';
+import { Sparkles, ArrowRight, Heart, X, ShieldCheck, MapPin, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
+
+export interface MatchCandidateItem {
+  pet: {
+    id?: string | number;
+    name: string;
+    img: string;
+    loc: string;
+    time?: string;
+  };
+  similarityPct?: number;
+  distanceKm?: number;
+}
 
 interface SinalDeLuzOverlayProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: () => void;
-  onReject?: () => void;
+  onConfirm: (chosenPet?: any) => void;
+  onReject?: (rejectedPet?: any) => void;
   similarityPct?: number;
+  candidates?: MatchCandidateItem[];
   petTutor: {
     name: string;
     img: string;
@@ -16,6 +29,7 @@ interface SinalDeLuzOverlayProps {
     name: string;
     img: string;
     loc: string;
+    time?: string;
   };
 }
 
@@ -25,9 +39,22 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
   onConfirm,
   onReject,
   similarityPct,
+  candidates,
   petTutor,
   petEncontrado 
 }) => {
+  const list: MatchCandidateItem[] = candidates && candidates.length > 0
+    ? candidates
+    : [{ pet: petEncontrado, similarityPct }];
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    if (isOpen) setIdx(0);
+  }, [isOpen, candidates?.length]);
+
+  const active = list[Math.min(idx, list.length - 1)] || { pet: petEncontrado, similarityPct };
+  const activePet = active.pet;
+  const activeSim = active.similarityPct ?? similarityPct;
   return (
     <AnimatePresence>
       {isOpen && (
@@ -101,29 +128,64 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
               </motion.div>
             </div>
 
-            {/* Lado Direito: Foto do Herói */}
+            {/* Lado Direito: Foto do Herói (suporta múltiplos avistamentos) */}
             <div className="md:w-1/2 relative p-12 md:p-20 flex flex-col items-center justify-center bg-white">
-               <div className="mb-8 text-center">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-[#06D6A0] px-4 py-1.5 rounded-full mb-3">📷 Foto do herói</span>
-                  <h3 className="text-3xl font-black text-[#2E4036] tracking-tight">Potencial Reencontro</h3>
+               <div className="mb-6 text-center">
+                  <div className="flex items-center justify-center gap-2 mb-3">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-[#06D6A0] px-4 py-1.5 rounded-full">
+                      📷 Avistamento {list.length > 1 ? `${idx + 1} de ${list.length}` : 'do herói'}
+                    </span>
+                    {list.length > 1 && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setIdx((i) => (i - 1 + list.length) % list.length)}
+                          className="w-7 h-7 rounded-full bg-[#F2F0E9] hover:bg-[#2E4036] hover:text-white flex items-center justify-center transition"
+                          aria-label="Avistamento anterior"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIdx((i) => (i + 1) % list.length)}
+                          className="w-7 h-7 rounded-full bg-[#F2F0E9] hover:bg-[#2E4036] hover:text-white flex items-center justify-center transition"
+                          aria-label="Próximo avistamento"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <h3 className="text-3xl font-black text-[#2E4036] tracking-tight">
+                    {list.length > 1 ? `${list.length} pistas na região` : 'Potencial Reencontro'}
+                  </h3>
                </div>
 
                <div className="relative group">
                   <div className="absolute inset-0 bg-[#CC5833]/10 rounded-[3rem] rotate-3 scale-105" />
                   <div className="w-64 h-64 md:w-80 md:h-80 rounded-[3rem] overflow-hidden border-8 border-white shadow-2xl relative z-10">
-                    <img src={petEncontrado.img} alt="Pet Encontrado" className="w-full h-full object-cover" />
+                    <img src={activePet.img} alt="Pet Encontrado" className="w-full h-full object-cover" />
                   </div>
                   <div className="absolute -bottom-6 -right-6 z-20 bg-[#06D6A0] text-white px-6 py-3 rounded-2xl shadow-xl border-4 border-white flex items-center gap-2">
                      <ShieldCheck size={18} />
                      <span className="text-xs font-black uppercase tracking-tight">
-                       {similarityPct ? `${similarityPct}% Match` : 'Match na Região'}
+                       {activeSim ? `${activeSim}% Match` : 'Match na Região'}
                      </span>
                   </div>
                </div>
 
-               <div className="mt-12 flex items-center gap-3 text-[#2E4036]/50">
-                  <MapPin size={16} />
-                  <span className="text-xs font-bold">{petEncontrado.loc}</span>
+               <div className="mt-10 flex flex-wrap items-center justify-center gap-3 text-[#2E4036]/70">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                    <MapPin size={15} className="text-[#CC5833]" />
+                    {activePet.loc}
+                    {typeof active.distanceKm === 'number' && ` • ${active.distanceKm.toFixed(1)} km`}
+                  </span>
+                  {activePet.time && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold bg-[#F2F0E9] px-3 py-1 rounded-full">
+                      <Clock size={13} className="text-[#2E4036]" />
+                      {activePet.time}
+                    </span>
+                  )}
                </div>
             </div>
 
@@ -141,13 +203,13 @@ export const SinalDeLuzOverlay: React.FC<SinalDeLuzOverlayProps> = ({
 
               <div className="flex flex-col md:flex-row gap-4 w-full md:w-auto items-center">
                 <button 
-                  onClick={onConfirm}
+                  onClick={() => onConfirm(activePet)}
                   className="px-12 py-6 rounded-[2.5rem] bg-[#2E4036] text-white font-black text-lg shadow-2xl shadow-[#2E4036]/20 hover:scale-[1.03] active:scale-95 transition-all flex items-center justify-center gap-3 group"
                 >
                   SIM, É O MEU PET! <ArrowRight size={20} className="group-hover:translate-x-2 transition-transform" />
                 </button>
                 <button
-                  onClick={onReject ?? onClose}
+                  onClick={() => (onReject ? onReject(activePet) : onClose())}
                   className="px-8 py-4 rounded-[2.5rem] font-bold text-sm opacity-50 hover:opacity-100 transition-all"
                 >
                   Não é ele
