@@ -1,5 +1,6 @@
 import { supabase, type Pet } from './supabase';
 import { aiService } from './AiService';
+import { distanceKm, hasCoords } from './geocode';
 
 /**
  * SERVIÇO DE DADOS - PATAS EM CASA
@@ -212,7 +213,7 @@ export const PetService = {
   // BUSCA POR SIMILARIDADE (IA) USANDO SUPABASE PGVECTOR OU SIMULADOR MOCK
   // Regra de negócio: match SÓ cruza lados opostos — herói (found/spotted/rescued)
   // x tutor (lost). Adoção nunca participa de match.
-  async findMatches(embedding: number[], lat: number, lng: number, matchThreshold = 0.85, onlySide?: 'lost' | 'found') {
+  async findMatches(embedding: number[], lat: number, lng: number, matchThreshold = 0.75, onlySide?: 'lost' | 'found') {
     console.log('Buscando matches usando vetor de características...');
     const isWanted = (t: string) => {
       if (!onlySide) return t !== 'adopt';
@@ -222,6 +223,7 @@ export const PetService = {
     
     const findLocalMatches = () => {
       const mockPets = getMockPets();
+      const queryLoc = { lat, lng };
       return mockPets
         .map(pet => {
           const petEmbedding = (pet as any).embedding;
@@ -235,17 +237,20 @@ export const PetService = {
             similarity = dotProduct;
           }
 
-          const dLat = (pet.location?.lat || 0) - lat;
-          const dLng = (pet.location?.lng || 0) - lng;
-          const distancia_km = Math.sqrt(dLat * dLat + dLng * dLng) * 111;
+          const dist = distanceKm(pet.location, queryLoc);
 
           return {
             ...pet,
             similarity,
-            distancia_km
+            distancia_km: dist
           };
         })
-        .filter(p => isWanted(p.type) && p.status !== 'resolved' && p.similarity >= matchThreshold && p.distancia_km <= 15)
+        .filter(p =>
+          isWanted(p.type) &&
+          p.status !== 'resolved' &&
+          p.similarity >= matchThreshold &&
+          (p.distancia_km === null || p.distancia_km <= 15)
+        )
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, 5);
     };
@@ -259,7 +264,7 @@ export const PetService = {
       query_embedding: vec,
       match_threshold: matchThreshold,
       match_count: 5,
-      raio_km: 15,
+      raio_km: hasCoords({ lat, lng }) ? 15 : 99999,
       lat_atual: lat,
       lng_atual: lng
     });
