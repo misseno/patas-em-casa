@@ -284,31 +284,29 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Monitorar Autenticação Real do Supabase
+  // Monitorar Autenticação Real do Supabase (inclui retorno OAuth do Google)
   useEffect(() => {
+    const mapAuthUser = (user: any) => ({
+      id: user.id,
+      full_name:
+        user.user_metadata?.full_name ||
+        user.user_metadata?.name ||
+        user.email?.split('@')[0] ||
+        'Protetor',
+      email: user.email,
+      avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture,
+    });
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
-        const user = session.user;
-        setCurrentUser({
-          id: user.id,
-          full_name: user.user_metadata.full_name || 'Herói Anônimo',
-          email: user.email,
-          avatar_url: user.user_metadata.avatar_url,
-          points: 150 
-        });
+        setCurrentUser(mapAuthUser(session.user));
       }
-    });
+    }).catch(() => {});
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        const user = session.user;
-        setCurrentUser({
-          id: user.id,
-          full_name: user.user_metadata.full_name || 'Herói Anônimo',
-          email: user.email,
-          avatar_url: user.user_metadata.avatar_url,
-          points: 150
-        });
+        setCurrentUser(mapAuthUser(session.user));
+        setShowAuth(false);
       } else {
         setCurrentUser(null);
       }

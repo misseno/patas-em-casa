@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Mail, Lock, Eye, EyeOff, User, ArrowRight, Heart, Loader2, CheckCircle2 } from "lucide-react";
+import { X, Mail, Lock, Heart, Loader2, AlertCircle } from "lucide-react";
 import { AuthService } from "../lib/AuthService";
 
 interface AuthModalProps {
@@ -10,7 +10,7 @@ interface AuthModalProps {
   onGuestSuccess: () => void;
 }
 
-type AuthTab = "login" | "register" | "completing";
+type AuthTab = "login" | "register";
 
 const overlayVariants = {
   hidden: { opacity: 0 },
@@ -19,108 +19,114 @@ const overlayVariants = {
 
 const modalVariants: any = {
   hidden: { opacity: 0, scale: 0.94, y: 24 },
-  visible: { 
-    opacity: 1, 
-    scale: 1, 
-    y: 0, 
-    transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } 
+  visible: {
+    opacity: 1,
+    scale: 1,
+    y: 0,
+    transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] },
   },
-  exit: { 
-    opacity: 0, 
-    scale: 0.94, 
-    y: 24, 
-    transition: { duration: 0.25, ease: "easeIn" } 
+  exit: {
+    opacity: 0,
+    scale: 0.94,
+    y: 24,
+    transition: { duration: 0.2, ease: "easeIn" },
   },
 };
 
 export function AuthModal({ isOpen, onClose, onLoginSuccess, onGuestSuccess }: AuthModalProps) {
   const [tab, setTab] = useState<AuthTab>("login");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  // Login form state
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-
-  // Register/Complete form state
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regConfirm, setRegConfirm] = useState("");
-  const [regPhoto, setRegPhoto] = useState<string | null>(null);
-  const [hasConsented, setHasConsented] = useState(false);
-
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hasConsented) {
-      alert("Por favor, autorize o uso confidencial dos dados para continuar.");
-      return;
-    }
-    setLoading(true);
-    setTimeout(() => {
-      onLoginSuccess({ full_name: "Usuário Exemplo", email: loginEmail, points: 0 });
-      setLoading(false);
-    }, 1500);
-  };
-
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hasConsented) {
-      alert("Por favor, autorize o uso confidencial dos dados para criar sua conta.");
-      return;
-    }
-    if (regPassword !== regConfirm) {
-      alert("As senhas não coincidem.");
-      return;
-    }
-    setLoading(true);
-    setTimeout(() => {
-      onLoginSuccess({ full_name: regName, email: regEmail, avatar_url: regPhoto, points: 50 });
-      setLoading(false);
-    }, 2000);
-  };
+  const [hasConsented, setHasConsented] = useState(true);
 
   const handleGoogleLogin = async () => {
+    setAuthError(null);
     setLoading(true);
     try {
       const { error } = await AuthService.signInWithGoogle();
       if (error) throw error;
-      // O Supabase redirecionará, o tratamento do retorno é feito pelo no useEffect do App.tsx
-    } catch (err) {
-      alert("Erro no login com Google");
+      // O Supabase redireciona para o Google e retorna para window.location.origin.
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (/provider is not enabled/i.test(msg)) {
+        setAuthError("O provedor Google ainda precisa ser ativado no painel do Supabase (Authentication → Providers → Google).");
+      } else if (/failed to fetch|network/i.test(msg)) {
+        setAuthError("Não foi possível conectar ao servidor de login agora. Você pode continuar como visitante sem perder nada.");
+      } else {
+        setAuthError(msg || "Não foi possível entrar com o Google agora.");
+      }
       setLoading(false);
     }
   };
 
-  const handleFacebookLogin = async () => {
-    setLoading(true);
-    try {
-      const { error } = await AuthService.signInWithFacebook();
-      if (error) throw error;
-    } catch (err) {
-      alert("Erro no login com Facebook");
-      setLoading(false);
-    }
-  };
-
-  const handleFinishSocial = () => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
     if (!hasConsented) {
-      alert("Por favor, aceite o compromisso de ética e confidencialidade antes de começar.");
+      setAuthError("Autorize o uso dos dados para proteção animal antes de continuar.");
       return;
     }
-    onLoginSuccess({ full_name: regName, email: regEmail, avatar_url: regPhoto, points: 100 });
+    setLoading(true);
+    try {
+      const { data, error } = await AuthService.signInWithEmail(loginEmail, loginPassword);
+      if (error) throw error;
+      const u = data?.user;
+      if (u) {
+        onLoginSuccess({
+          id: u.id,
+          full_name: u.user_metadata?.full_name || u.email?.split("@")[0] || "Tutor",
+          email: u.email,
+          avatar_url: u.user_metadata?.avatar_url,
+        });
+      }
+    } catch (err: any) {
+      setAuthError(err?.message || "E-mail ou senha inválidos.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    if (!hasConsented) {
+      setAuthError("Autorize o uso dos dados para proteção animal antes de criar sua conta.");
+      return;
+    }
+    if (regPassword !== regConfirm) {
+      setAuthError("As senhas não coincidem.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data, error } = await AuthService.signUpWithEmail(regEmail, regPassword, regName);
+      if (error) throw error;
+      const u = data?.user;
+      if (u) {
+        onLoginSuccess({
+          id: u.id,
+          full_name: regName || u.email?.split("@")[0] || "Tutor",
+          email: u.email,
+        });
+      }
+    } catch (err: any) {
+      setAuthError(err?.message || "Não foi possível criar sua conta agora.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const switchTab = (newTab: AuthTab) => {
     if (loading) return;
+    setAuthError(null);
     setTab(newTab);
-    setHasConsented(false); // Reset consent on tab change for safety
-    if (newTab !== "completing") {
-      setRegName("");
-      setRegEmail("");
-      setRegPhoto(null);
-    }
   };
 
   return (
@@ -129,98 +135,180 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess, onGuestSuccess }: A
         <>
           <motion.div
             variants={overlayVariants}
-            initial="hidden" animate="visible" exit="hidden"
+            initial="hidden"
+            animate="visible"
+            exit="hidden"
             onClick={!loading ? onClose : undefined}
-            className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm"
+            className="fixed inset-0 z-[260] bg-black/45 backdrop-blur-sm"
           />
 
           <motion.div
             variants={modalVariants}
-            initial="hidden" animate="visible" exit="exit"
-            className="fixed inset-0 z-[70] flex items-center justify-center px-4"
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="fixed inset-0 z-[270] flex items-center justify-center px-4"
           >
             <div className="relative w-full max-w-md max-h-[90vh] bg-[#F2F0E9] rounded-[2.5rem] shadow-2xl flex flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-auto custom-scrollbar">
+              <div className="flex-1 overflow-y-auto">
                 <div className="relative bg-gradient-to-br from-[#CC5833]/10 to-[#CC5833]/5 px-8 pt-8 pb-6 border-b border-black/5">
                   {!loading && (
-                    <button onClick={onClose} className="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-black/5 hover:bg-black/10 transition-colors">
-                      <X className="w-4 h-4 opacity-40" />
+                    <button
+                      onClick={onClose}
+                      aria-label="Fechar"
+                      className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-full bg-black/5 hover:bg-black/10 transition-colors"
+                    >
+                      <X className="w-4 h-4 opacity-50" />
                     </button>
                   )}
-                  <div className="flex items-center gap-2 mb-4">
+                  <div className="flex items-center gap-2 mb-3">
                     <Heart className="w-5 h-5 text-[#CC5833]" fill="currentColor" />
                     <span className="font-bold text-[#2E4036] tracking-tight">Patas em Casa</span>
                   </div>
                   <h2 className="text-2xl font-black text-[#2E4036] tracking-tight">
-                    {tab === "login" ? "Bem-vindo de volta 👋" : tab === "register" ? "Criar sua conta" : "Confirme seus dados"}
+                    Entre rápido com 1 toque
                   </h2>
+                  <p className="text-xs text-stone-600 mt-1">
+                    Salve seus alertas e acompanhe matches de qualquer aparelho.
+                  </p>
                 </div>
 
-                {tab !== "completing" && (
-                  <div className="flex mx-8 mt-6 mb-0 rounded-xl bg-black/5 p-1 gap-1">
-                    {["login", "register"].map((t) => (
-                      <button key={t} onClick={() => switchTab(t as AuthTab)} className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${tab === t ? "bg-white text-[#2E4036] shadow-sm" : "opacity-40"}`}>
+                <div className="px-8 py-6 space-y-5">
+                  {/* BOTÃO PRINCIPAL: LOGIN COM GOOGLE (1 TOQUE) */}
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleGoogleLogin}
+                    className="w-full py-4 px-5 rounded-2xl bg-white hover:bg-stone-50 border border-black/10 shadow-md text-[#1A1A1A] font-black text-sm flex items-center justify-center gap-3 active:scale-[0.98] transition-all disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-[#CC5833]" />
+                    ) : (
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+                      </svg>
+                    )}
+                    <span>Continuar com Google</span>
+                  </button>
+
+                  {authError && (
+                    <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 text-xs font-medium px-4 py-3 rounded-2xl">
+                      <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 h-px bg-black/10" />
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-stone-400">ou use seu e-mail</span>
+                    <div className="flex-1 h-px bg-black/10" />
+                  </div>
+
+                  <div className="flex rounded-xl bg-black/5 p-1 gap-1">
+                    {(["login", "register"] as AuthTab[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => switchTab(t)}
+                        className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+                          tab === t ? "bg-white text-[#2E4036] shadow-sm" : "opacity-50"
+                        }`}
+                      >
                         {t === "login" ? "Entrar" : "Criar Conta"}
                       </button>
                     ))}
                   </div>
-                )}
 
-                <div className="px-8 py-6">
-                  {tab === "login" && (
-                    <form onSubmit={handleLoginSubmit} className="flex flex-col gap-4">
-                      <div className="flex flex-col gap-1.5 text-left">
-                        <label className="text-xs font-semibold opacity-40 uppercase tracking-wider ml-2">E-mail</label>
-                        <div className="relative"><Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 opacity-20" /><input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} required className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" placeholder="seu@email.com" /></div>
-                      </div>
-                      <div className="flex flex-col gap-1.5 text-left">
-                        <label className="text-xs font-semibold opacity-40 uppercase tracking-wider ml-2">Senha</label>
-                        <div className="relative"><Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 opacity-20" /><input type={showPassword ? "text" : "password"} value={loginPassword} onChange={e => setLoginPassword(e.target.value)} required className="w-full pl-10 pr-10 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" placeholder="••••••••" /></div>
-                      </div>
-                      <PrivacyCheckbox checked={hasConsented} onChange={setHasConsented} />
-                      <button type="submit" disabled={loading} className="w-full py-4 rounded-xl bg-[#2E4036] text-white font-bold shadow-lg disabled:opacity-50">Entrar na conta</button>
-                      <button type="button" onClick={onGuestSuccess} className="w-full py-3.5 rounded-xl border-2 border-dashed border-[#2E4036]/10 text-[11px] font-black uppercase text-[#2E4036]">Continuar como Visitante</button>
-                      <SocialButtons onGoogleClick={handleGoogleLogin} onFacebookClick={handleFacebookLogin} loading={loading} />
-                    </form>
-                  )}
-
-                  {tab === "register" && (
-                    <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-4">
-                      <div className="flex flex-col gap-1.5 text-left"><label className="text-xs font-semibold opacity-40 ml-2">Nome</label><input value={regName} onChange={e => setRegName(e.target.value)} required className="w-full px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" /></div>
-                      <div className="flex flex-col gap-1.5 text-left"><label className="text-xs font-semibold opacity-40 ml-2">E-mail</label><input type="email" value={regEmail} onChange={e => setRegEmail(e.target.value)} required className="w-full px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" /></div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <input type="password" value={regPassword} onChange={e => setRegPassword(e.target.value)} required placeholder="Senha" minLength={8} className="px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" />
-                        <input type="password" value={regConfirm} onChange={e => setRegConfirm(e.target.value)} required placeholder="Repetir" className="px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none" />
-                      </div>
-                      <PrivacyCheckbox checked={hasConsented} onChange={setHasConsented} />
-                      <button type="submit" disabled={loading} className="w-full py-4 rounded-[2rem] bg-[#CC5833] text-white font-bold shadow-xl disabled:opacity-50">Criar minha conta</button>
-                      <SocialButtons onGoogleClick={handleGoogleLogin} onFacebookClick={handleFacebookLogin} loading={loading} />
-                    </form>
-                  )}
-
-                  {tab === "completing" && (
-                    <div className="flex flex-col gap-6 text-center">
-                      <div className="relative w-24 h-24 mx-auto">
-                        <img 
-                          src={regPhoto || AuthService.getBeautifulAvatar(regName || regEmail)} 
-                          className="w-full h-full rounded-[2rem] object-cover shadow-lg border-4 border-white" 
-                          alt="Perfil" 
+                  {tab === "login" ? (
+                    <form onSubmit={handleLoginSubmit} className="flex flex-col gap-3">
+                      <div className="relative">
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 opacity-30" />
+                        <input
+                          type="email"
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                          required
+                          className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                          placeholder="seu@email.com"
                         />
-                        <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-[#06D6A0] rounded-full flex items-center justify-center text-white border-2 border-white"><Heart size={14} fill="white" /></div>
                       </div>
-                      <div className="space-y-4">
-                        <div className="text-left space-y-1">
-                          <label className="text-[10px] font-black uppercase opacity-30 ml-4">Nome no sistema</label>
-                          <input value={regName} onChange={e => setRegName(e.target.value)} className="w-full px-6 py-4 rounded-2xl bg-white border border-black/5 font-bold outline-none" />
-                        </div>
-                        <PrivacyCheckbox checked={hasConsented} onChange={setHasConsented} />
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 opacity-30" />
+                        <input
+                          type="password"
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          required
+                          className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                          placeholder="Sua senha"
+                        />
                       </div>
-                      <p className="text-[10px] text-[#2E4036]/40 leading-tight">
-                        {regPhoto ? "Usando sua foto do perfil social" : "Criamos um avatar exclusivo para você"}
-                      </p>
-                      <button onClick={handleFinishSocial} className="w-full py-4 rounded-full bg-[#06D6A0] text-[#2E4036] font-black text-sm shadow-xl">Começar minha Jornada 🐾</button>
-                    </div>
+                      <PrivacyCheckbox checked={hasConsented} onChange={setHasConsented} />
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-3.5 rounded-xl bg-[#2E4036] text-white font-bold text-sm shadow-md disabled:opacity-50"
+                      >
+                        Entrar com e-mail
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-3">
+                      <input
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        required
+                        placeholder="Seu nome"
+                        className="w-full px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                      />
+                      <input
+                        type="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        required
+                        placeholder="seu@email.com"
+                        className="w-full px-4 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          required
+                          placeholder="Senha (6+)"
+                          minLength={6}
+                          className="px-3.5 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                        />
+                        <input
+                          type="password"
+                          value={regConfirm}
+                          onChange={(e) => setRegConfirm(e.target.value)}
+                          required
+                          placeholder="Repetir senha"
+                          className="px-3.5 py-3 rounded-xl bg-white border border-black/5 text-sm outline-none"
+                        />
+                      </div>
+                      <PrivacyCheckbox checked={hasConsented} onChange={setHasConsented} />
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-3.5 rounded-xl bg-[#CC5833] text-white font-bold text-sm shadow-md disabled:opacity-50"
+                      >
+                        Criar minha conta
+                      </button>
+                    </form>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={onGuestSuccess}
+                    className="w-full py-3 rounded-xl border-2 border-dashed border-[#2E4036]/15 text-xs font-bold text-[#2E4036] hover:bg-white/60 transition"
+                  >
+                    Continuar sem conta (Visitante)
+                  </button>
                 </div>
               </div>
             </div>
@@ -231,22 +319,18 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess, onGuestSuccess }: A
   );
 }
 
-function PrivacyCheckbox({ checked, onChange }: { checked: boolean, onChange: (v: boolean) => void }) {
+function PrivacyCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex items-start gap-3 p-4 bg-white rounded-2xl border border-black/5 shadow-inner">
-      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="w-4 h-4 mt-0.5 rounded border-gray-300 text-[#CC5833]" />
-      <p className="text-[10px] text-[#2E4036]/60 leading-relaxed text-left">
-        <span className="font-black text-[#2E4036] uppercase tracking-tighter">Compromisso Ético:</span> Autorizo o uso confidencial dos meus dados para fins de proteção animal conforme a <span className="text-[#CC5833] font-bold">Privacidade Jobs Standard</span>.
-      </p>
-    </div>
-  );
-}
-
-function SocialButtons({ onGoogleClick, onFacebookClick, loading }: { onGoogleClick: () => void, onFacebookClick: () => void, loading: boolean }) {
-  return (
-    <div className="flex gap-3 mt-2">
-      <button type="button" disabled={loading} onClick={onGoogleClick} className="flex-1 py-3 rounded-xl border border-black/5 bg-white text-xs font-bold flex items-center justify-center gap-2">Google</button>
-      <button type="button" disabled={loading} onClick={onFacebookClick} className="flex-1 py-3 rounded-xl border border-black/5 bg-white text-xs font-bold flex items-center justify-center gap-2">Facebook</button>
-    </div>
+    <label className="flex items-start gap-2.5 p-3 bg-white rounded-xl border border-black/5 cursor-pointer">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 mt-0.5 rounded border-gray-300 text-[#CC5833]"
+      />
+      <span className="text-[11px] text-[#2E4036]/70 leading-relaxed text-left">
+        Autorizo o uso dos meus dados apenas para proteção animal e reencontro, conforme a política do <strong className="text-[#CC5833]">Patas em Casa</strong>.
+      </span>
+    </label>
   );
 }
